@@ -1,0 +1,65 @@
+﻿public enum Comparison { LessThanOrEqual, GreaterThanOrEqual }
+
+
+[AttributeUsage(AttributeTargets.Field)]
+public sealed class DbCodeAttribute : Attribute
+{
+    public string Code { get; }
+    public DbCodeAttribute(string code) => Code = code;
+}
+
+// Статус публикации меню/блюда.
+public enum PublicationStatus
+{
+    [DbCode("draft")] Draft,
+    [DbCode("approved")] Approved,
+    [DbCode("archived")] Archived,
+}
+
+// Тип ингредиента.
+public enum IngredientKind
+{
+    [DbCode("raw")] Raw,
+    [DbCode("semi_finished")] SemiFinished,
+}
+
+// Единица измерения массы/объёма.
+public enum Unit
+{
+    [DbCode("g")] Gram,
+    [DbCode("ml")] Milliliter,
+}
+
+// Тип позиции меню.
+public enum MenuItemType
+{
+    [DbCode("dish")] Dish,
+    [DbCode("beverage")] Beverage,
+    [DbCode("alcohol")] Alcohol,
+}
+
+// Цех приготовления.
+public enum Station
+{
+    [DbCode("kitchen")] Kitchen,
+    [DbCode("bar")] Bar,
+    [DbCode("pastry")] Pastry,
+}
+
+// Ставка НДС. Коды — строки, чтобы совпадать со справочником.
+public enum VatRate
+{
+    [DbCode("none")] None,
+    [DbCode("0")] Zero,
+    [DbCode("5")] Five,
+    [DbCode("7")] Seven,
+    [DbCode("10")] Ten,
+    [DbCode("22")] TwentyTwo,
+}
+
+// Предмет расчёта (для маркировки алкоголя / ЕГАИС-подобных интеграций).
+public enum PaymentSubject
+{
+    [DbCode("commodity")] Commodity,
+    [DbCode("excise_commodity")] ExciseCommodity,
+}
