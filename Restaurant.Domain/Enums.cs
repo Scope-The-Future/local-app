@@ -63,3 +63,22 @@ public enum PaymentSubject
     [DbCode("commodity")] Commodity,
     [DbCode("excise_commodity")] ExciseCommodity,
 }
+
+public enum OrderType
+{
+    [DbCode("dine_in")] DineIn,
+    [DbCode("takeaway")] Takeaway,
+    [DbCode("delivery")] Delivery,
+}
+
+// Статус заказа в очереди: New -> Accepted -> Cooking -> Ready -> Served -> Paid (или Cancelled)
+public enum OrderStatus
+{
+    [DbCode("new")] New,
+    [DbCode("accepted")] Accepted,
+    [DbCode("cooking")] Cooking,
+    [DbCode("ready")] Ready,
+    [DbCode("served")] Served,
+    [DbCode("paid")] Paid,
+    [DbCode("cancelled")] Cancelled,
+}

@@ -344,6 +344,141 @@ namespace Restaraunt.Infrastructure.Migrations
                     b.ToTable("ModifierOption", (string)null);
                 });
 
+            modelBuilder.Entity("Restaurant.Domain.Order", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<short>("ItemsCount")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid?>("TableId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.HasKey("OrderId");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("TableId");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("Order", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_Order_Status", "\"Status\" IN ('new', 'accepted', 'cooking', 'ready', 'served', 'paid', 'cancelled')");
+
+                            t.HasCheckConstraint("ck_Order_Type", "\"Type\" IN ('dine_in', 'takeaway', 'delivery')");
+                        });
+                });
+
+            modelBuilder.Entity("Restaurant.Domain.OrderItem", b =>
+                {
+                    b.Property<Guid>("OrderItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("DishId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DishName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal>("LineTotal")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<short>("Quantity")
+                        .HasColumnType("smallint");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.HasKey("OrderItemId");
+
+                    b.HasIndex("DishId");
+
+                    b.HasIndex("OrderId");
+
+                    b.ToTable("OrderItem", (string)null);
+                });
+
+            modelBuilder.Entity("Restaurant.Domain.OrderItemModifier", b =>
+                {
+                    b.Property<Guid>("OrderItemModifierId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ModifierOptionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OptionName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("OrderItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("PriceDelta")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<short>("Quantity")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("OrderItemModifierId");
+
+                    b.HasIndex("ModifierOptionId");
+
+                    b.HasIndex("OrderItemId");
+
+                    b.ToTable("OrderItemModifier", (string)null);
+                });
+
             modelBuilder.Entity("Restaurant.Domain.Point", b =>
                 {
                     b.Property<Guid>("PointId")
@@ -462,6 +597,34 @@ namespace Restaraunt.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Restaurant.Domain.RestaurantTable", b =>
+                {
+                    b.Property<Guid>("RestaurantTableId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<short>("Capacity")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("RestaurantTableId");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.ToTable("RestaurantTable", (string)null);
+                });
+
             modelBuilder.Entity("Restaurant.Domain.DishModifierGroup", b =>
                 {
                     b.HasOne("Restaurant.Domain.Dish", "Dish")
@@ -501,6 +664,54 @@ namespace Restaraunt.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Group");
+                });
+
+            modelBuilder.Entity("Restaurant.Domain.Order", b =>
+                {
+                    b.HasOne("Restaurant.Domain.RestaurantTable", "Table")
+                        .WithMany()
+                        .HasForeignKey("TableId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Table");
+                });
+
+            modelBuilder.Entity("Restaurant.Domain.OrderItem", b =>
+                {
+                    b.HasOne("Restaurant.Domain.Dish", "Dish")
+                        .WithMany()
+                        .HasForeignKey("DishId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Restaurant.Domain.Order", "Order")
+                        .WithMany("Items")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Dish");
+
+                    b.Navigation("Order");
+                });
+
+            modelBuilder.Entity("Restaurant.Domain.OrderItemModifier", b =>
+                {
+                    b.HasOne("Restaurant.Domain.ModifierOption", "ModifierOption")
+                        .WithMany()
+                        .HasForeignKey("ModifierOptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Restaurant.Domain.OrderItem", "OrderItem")
+                        .WithMany("Modifiers")
+                        .HasForeignKey("OrderItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ModifierOption");
+
+                    b.Navigation("OrderItem");
                 });
 
             modelBuilder.Entity("Restaurant.Domain.Recipe", b =>
@@ -552,6 +763,16 @@ namespace Restaraunt.Infrastructure.Migrations
                     b.Navigation("DishModifierGroups");
 
                     b.Navigation("Options");
+                });
+
+            modelBuilder.Entity("Restaurant.Domain.Order", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Restaurant.Domain.OrderItem", b =>
+                {
+                    b.Navigation("Modifiers");
                 });
 
             modelBuilder.Entity("Restaurant.Domain.Recipe", b =>

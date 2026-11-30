@@ -15,6 +15,10 @@ public sealed class AppDbContext : DbContext
     public DbSet<ModifierGroup> ModifierGroups => Set<ModifierGroup>();
     public DbSet<ModifierOption> ModifierOptions => Set<ModifierOption>();
     public DbSet<DishModifierGroup> DishModifierGroups => Set<DishModifierGroup>();
+    public DbSet<RestaurantTable> RestaurantTables => Set<RestaurantTable>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<OrderItemModifier> OrderItemModifiers => Set<OrderItemModifier>();
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
