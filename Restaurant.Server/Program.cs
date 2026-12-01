@@ -1,36 +1,58 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Restaurant.Infrastructure.Persistence;
+using Restaurant.Infrastructure.Persistence.Seed;
+using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDbContext<AppDbContext>(opt =>
     opt.UseNpgsql(builder.Configuration.GetConnectionString("PostgresConnection")!));
 
+builder.Services.AddControllers()
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+builder.Services.AddSwaggerGen();
+
+//builder.Services.AddCors()
+
 var app = builder.Build();
 
-app.MapGet("/", () => "Hello World!");
-app.MapGet("/dbcheck", (AppDbContext context) => context.Points.Count());
-
-using (var scope = app.Services.CreateScope())
+if (app.Environment.IsDevelopment())
 {
-    var sp = scope.ServiceProvider;
-    var db = sp.GetRequiredService<AppDbContext>();
-    var cfg = sp.GetRequiredService<IConfiguration>();
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
-    for (int attempt = 0; ; attempt++)
+app.MapGet("/dbcheck", (AppDbContext context) => context.Menus.Count());
+
+var stoppingToken = app.Lifetime.ApplicationStopping;
+
+for (int attempt = 0; ; attempt++)
+{
+    try
     {
-        try
-        {
-            db.Database.Migrate();
-            break;
-        }
-        catch (NpgsqlException) when (attempt < 5)
-        {
-            await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt)));
-        }
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        await db.Database.MigrateAsync(stoppingToken);
+
+        if (!await db.Menus.AnyAsync(stoppingToken))
+            await db.SeedAsync(stoppingToken);
+
+        app.Logger.LogInformation("DB migrated and seeded (attempt {Attempt}).", attempt);
+        break;
+    }
+    catch (NpgsqlException ex) when (attempt < 5 && ex.IsTransient)
+    {
+        var delay = TimeSpan.FromSeconds(Math.Pow(2, attempt));
+        app.Logger.LogWarning(ex,
+            "Transient DB error on attempt {Attempt}; retry in {Delay}s.",
+            attempt, delay.TotalSeconds);
+        await Task.Delay(delay, stoppingToken);
     }
 }
 
+app.MapControllers();
 
 app.Run();

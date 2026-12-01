@@ -1,4 +1,6 @@
-﻿public enum Comparison { LessThanOrEqual, GreaterThanOrEqual }
+﻿namespace Restaurant.Domain;
+
+public enum Comparison { LessThanOrEqual, GreaterThanOrEqual }
 
 
 [AttributeUsage(AttributeTargets.Field)]
