@@ -1,4 +1,5 @@
-﻿namespace Restaurant.Contracts.Menu.DTO;
+﻿using Restaurant.Domain;
+namespace Restaurant.Contracts.Menu.DTO;
 
 public sealed record DishFullDto(
     Guid DishId,
