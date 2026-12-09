@@ -39,7 +39,6 @@ for (int attempt = 0; ; attempt++)
 
         if (!await db.Menus.AnyAsync(stoppingToken))
             await db.SeedAsync(stoppingToken);
-        app.Logger.LogInformation("Connection: {Conn}", db.Database.GetConnectionString());
         app.Logger.LogInformation("DB migrated and seeded (attempt {Attempt}).", attempt);
         break;
     }
