@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using System.Linq.Expressions;
 using System.Reflection;
+using Restaurant.Domain;
 
 namespace Restaurant.Infrastructure.Persistence.Helpers;
 

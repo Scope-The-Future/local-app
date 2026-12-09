@@ -1,4 +1,6 @@
-﻿namespace Restaurant.Contracts.Menu.DTO;
+﻿using Restaurant.Domain;
+
+namespace Restaurant.Contracts.Menu.DTO;
 
 public sealed record ModifierGroupDto(
     Guid ModifierGroupId,

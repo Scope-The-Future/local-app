@@ -84,3 +84,19 @@ public enum OrderStatus
     [DbCode("paid")] Paid,
     [DbCode("cancelled")] Cancelled,
 }
+
+public enum OrderItemStatus
+{
+    [DbCode("accepted")] Accepted,
+    [DbCode("in_progress")] InProgress,
+    [DbCode("ready")] Ready,
+    [DbCode("served")] Served,
+    [DbCode("cancelled")] Cancelled,
+}
+
+
+public enum OrderSource
+{
+    [DbCode("hall")] Hall,
+    [DbCode("online")] Online,
+}
