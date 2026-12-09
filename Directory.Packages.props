@@ -13,5 +13,7 @@
     <PackageVersion Include="Refit" Version="17.1.0" />
     <PackageVersion Include="Swashbuckle.AspNetCore" Version="10.0.1" />
     <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
+	<PackageVersion Include="Microsoft.Maui.Controls" Version="10.0.20" />
+	<PackageVersion Include="Microsoft.Extensions.Logging.Debug" Version="10.0.2" />
   </ItemGroup>
 </Project>
