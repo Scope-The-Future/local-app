@@ -18,7 +18,8 @@ public sealed class AppDbContext : DbContext
     public DbSet<RestaurantTable> RestaurantTables => Set<RestaurantTable>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
-    public DbSet<OrderItemModifier> OrderItemModifiers => Set<OrderItemModifier>();
+    public DbSet<StopList> StopList => Set<StopList>();
+    public DbSet<PreparationStation> PreparationStations => Set<PreparationStation>();
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
