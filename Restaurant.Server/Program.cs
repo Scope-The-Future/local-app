@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi.Models;
 using Npgsql;
 using Restaurant.Infrastructure.Persistence;
 using Restaurant.Infrastructure.Persistence.Seed;
@@ -12,7 +13,16 @@ builder.Services.AddDbContext<AppDbContext>(opt =>
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(c =>
+{
+    c.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "Restaurant API",
+        Version = "v1",
+        Description = "API локальной точки"
+    });
+});
+
 
 //builder.Services.AddCors()
 
@@ -21,9 +31,12 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Restaurant API V1");
+        c.RoutePrefix = "swagger";
+    });
 }
-
 app.MapGet("/dbcheck", (AppDbContext context) => context.Menus.Count());
 
 var stoppingToken = app.Lifetime.ApplicationStopping;
