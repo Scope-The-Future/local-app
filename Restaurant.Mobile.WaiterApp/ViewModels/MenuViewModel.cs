@@ -13,6 +13,7 @@ public sealed partial class MenuViewModel : ObservableObject
 {
     private readonly IMenuData _menuData;
     private readonly ICartService _cart;
+    private readonly INavigationStore _navStore;
 
     private readonly List<MenuItemViewModel> _allItems = new();
 
@@ -34,10 +35,12 @@ public sealed partial class MenuViewModel : ObservableObject
     [ObservableProperty] public partial string SearchText { get; set; } = string.Empty;
     [ObservableProperty] public partial bool OnlyAvailable { get; set; }
 
-    public MenuViewModel(IMenuData menuData, ICartService cart)
+
+    public MenuViewModel(IMenuData menuData, ICartService cart, INavigationStore navStore)
     {
         _menuData = menuData;
         _cart = cart;
+        _navStore = navStore;
 
         BuildItemTypeChips();
         BuildStationChips();
@@ -57,7 +60,8 @@ public sealed partial class MenuViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadAsync(CancellationToken ct)
     {
-        if (_allItems.Count > 0) return;
+        if (_allItems.Count > 0)
+            return;
 
         IsLoading = true;
         HasError = false;
@@ -65,7 +69,8 @@ public sealed partial class MenuViewModel : ObservableObject
 
         try
         {
-            Debug.WriteLine("[Menu] Запрос меню...");
+            Debug.WriteLine($"[Menu] requesting menu ...");
+
             var menuResp = await _menuData.GetMenuAsync(ct);
             Debug.WriteLine($"[Menu] /api/menu -> {menuResp.StatusCode}");
 
@@ -73,6 +78,7 @@ public sealed partial class MenuViewModel : ObservableObject
             {
                 HasError = true;
                 ErrorMessage = menuResp.Error?.Message ?? "Меню недоступно";
+                Debug.WriteLine($"[Menu] menu request failed: {menuResp.Error?.ToString()}");
                 return;
             }
 
@@ -82,39 +88,44 @@ public sealed partial class MenuViewModel : ObservableObject
                 var availResp = await _menuData.GetAvailabilityAsync(ct);
                 Debug.WriteLine($"[Menu] /api/menu/availability -> {availResp.StatusCode}");
                 if (availResp.IsSuccessStatusCode && availResp.Content is not null)
-                {
                     availability = availResp.Content.ToDictionary(a => a.DishId);
-                }
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[Menu] Ошибка доступности (используем базовые цены): {ex.Message}");
+                Debug.WriteLine($"[Menu] availability failed (fallback to catalog): {ex}");
             }
 
             MenuName = menuResp.Content.Name;
-            _allItems.Clear();
+            var allGroups = menuResp.Content.ModifierGroups;
 
+            _allItems.Clear();
             foreach (var dish in menuResp.Content.Dishes)
             {
                 var avail = availability?.GetValueOrDefault(dish.DishId);
-                // Убедитесь, что конструктор MenuItemViewModel теперь принимает 4 аргумента (без navStore)
-                _allItems.Add(new MenuItemViewModel(dish, avail?.LocalPrice, avail?.IsAvailable ?? true, _cart));
+                var isAvailable = avail?.IsAvailable ?? true;
+                var localPrice = avail?.LocalPrice;
+
+                var groups = allGroups
+                    .Where(g => dish.ModifierGroupIds.Contains(g.ModifierGroupId))
+                    .ToList();
+
+                _allItems.Add(new MenuItemViewModel(dish, groups, localPrice, isAvailable, _cart, _navStore));
             }
 
             BuildCategoryChips();
             ApplyFilter();
-            Debug.WriteLine($"[Menu] Загружено {_allItems.Count} блюд");
+            Debug.WriteLine($"[Menu] loaded {_allItems.Count} dishes");
         }
         catch (OperationCanceledException)
         {
-            Debug.WriteLine("[Menu] Загрузка отменена");
+            Debug.WriteLine("[Menu] load cancelled");
         }
         catch (Exception ex)
         {
             HasError = true;
-            ErrorMessage = "Не удалось загрузить меню. Проверьте соединение.";
-            Debug.WriteLine($"[Menu] Критическая ошибка: {ex}");
+            ErrorMessage = "Не удалось загрузить меню. Проверьте соединение с сервером точки.";
+            Debug.WriteLine($"[Menu] load FAILED: {ex}");
         }
         finally
         {

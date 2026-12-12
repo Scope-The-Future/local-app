@@ -56,11 +56,12 @@ namespace Restaurant.Mobile.WaiterApp
                 .AddStandardResilienceHandler();
 
             builder.Services.AddSingleton<ICartService, CartService>();
+            builder.Services.AddSingleton<INavigationStore, NavigationStore>();
 
             builder.Services.AddTransient<MenuViewModel>();
             builder.Services.AddTransient<MenuPage>();
-            //builder.Services.AddTransient<DishDetailViewModel>();
-            //builder.Services.AddTransient<DishDetailPage>();
+            builder.Services.AddTransient<DishDetailViewModel>();
+            builder.Services.AddTransient<DishDetailPage>();
 
 #if DEBUG
             builder.Logging.AddDebug();

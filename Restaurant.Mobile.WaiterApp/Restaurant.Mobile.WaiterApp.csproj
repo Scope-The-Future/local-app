@@ -91,4 +91,10 @@
 	  <ProjectReference Include="..\Restaurant.Contracts\Restaurant.Contracts.csproj" />
 	</ItemGroup>
 
+	<ItemGroup>
+	  <MauiXaml Update="Views\DishDetailPage.xaml">
+	    <Generator>MSBuild:Compile</Generator>
+	  </MauiXaml>
+	</ItemGroup>
+
 </Project>

@@ -4,7 +4,7 @@
              xmlns:vm="clr-namespace:Restaurant.Mobile.WaiterApp.ViewModels"
              x:Class="Restaurant.Mobile.WaiterApp.Views.MenuPage"
              x:DataType="vm:MenuViewModel" 
-             Title="{Binding MenuName}">
+             Title="Меню">
     <ContentPage.Resources>
         <Style x:Key="ChipButton" TargetType="Button">
             <Setter Property="BackgroundColor" Value="#EAECEF" />

@@ -7,6 +7,7 @@ namespace Restaurant.Mobile.WaiterApp
         public AppShell()
         {
             InitializeComponent();
+            Routing.RegisterRoute("dishdetail", typeof(DishDetailPage));
         }
     }
 }
