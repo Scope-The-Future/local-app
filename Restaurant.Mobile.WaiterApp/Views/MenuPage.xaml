@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.WaiterApp.ViewModels"
+             x:Class="Restaurant.Mobile.WaiterApp.Views.MenuPage"
+             x:DataType="vm:MenuViewModel" 
+             Title="Меню">
+    <ContentPage.Resources>
+        <Style x:Key="ChipButton" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="#EAECEF" />
+            <Setter Property="TextColor" Value="#1F2937" />
+            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontAttributes" Value="None" />
+            <Setter Property="BorderWidth" Value="0" />
+            <Setter Property="HeightRequest" Value="30" />
+            <Setter Property="MinimumHeightRequest" Value="30" />
+            <Setter Property="MinimumWidthRequest" Value="0" />
+            <Style.Triggers>
+                <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
+                    <Setter Property="BackgroundColor" Value="#2563EB" />
+                    <Setter Property="TextColor" Value="White" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </ContentPage.Resources>
+
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*">
+
+        <!-- шапка — название меню + строка ошибки -->
+        <VerticalStackLayout Grid.Row="0" Padding="16,12" Spacing="4">
+            <Label Text="{Binding MenuName}"
+                   FontSize="20" FontAttributes="Bold" />
+            <Label Text="{Binding ErrorMessage}"
+                   IsVisible="{Binding HasError}"
+                   TextColor="Red" FontSize="13" />
+        </VerticalStackLayout>
+
+        <!-- поиск по подстроке в названии -->
+        <Entry Grid.Row="1"
+               Placeholder="Поиск по названию…"
+               Text="{Binding SearchText}"
+               ClearButtonVisibility="WhileEditing"
+               Margin="16,0"
+               ReturnType="Search" />
+
+        <!-- тип позиции -->
+        <ScrollView Grid.Row="2" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+            <HorizontalStackLayout BindableLayout.ItemsSource="{Binding ItemTypeChips}"
+                                   Spacing="8" Padding="16,3">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FilterChipViewModel">
+                        <Button Style="{StaticResource ChipButton}"
+                                Text="{Binding Label}"
+                                Command="{Binding SelectCommand}" />
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </HorizontalStackLayout>
+        </ScrollView>
+
+        <!-- категория -->
+        <ScrollView Grid.Row="3" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+            <HorizontalStackLayout BindableLayout.ItemsSource="{Binding CategoryChips}"
+                                   Spacing="8" Padding="16,3">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FilterChipViewModel">
+                        <Button Style="{StaticResource ChipButton}"
+                                Text="{Binding Label}"
+                                Command="{Binding SelectCommand}" />
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </HorizontalStackLayout>
+        </ScrollView>
+
+        <!-- цех (enum: Кухня/Бар/Кондитерский) + тоггл «только доступные» -->
+        <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Padding="16,4">
+            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                <HorizontalStackLayout BindableLayout.ItemsSource="{Binding StationChips}"
+                                       Spacing="8">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FilterChipViewModel">
+                            <Button Style="{StaticResource ChipButton}"
+                                    Text="{Binding Label}"
+                                    Command="{Binding SelectCommand}" />
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </HorizontalStackLayout>
+            </ScrollView>
+
+        </Grid>
+        
+        <VerticalStackLayout Grid.Row="5" Spacing="1" Margin="16">
+            <HorizontalStackLayout HorizontalOptions="Start">
+                <Switch IsToggled="{Binding OnlyAvailable}" VerticalOptions="Center" HorizontalOptions="Start"/>
+                <Label Text="Только доступные" FontSize="13" VerticalOptions="Center" HorizontalOptions="Start"/>
+            </HorizontalStackLayout>
+
+            <BoxView HeightRequest="1" 
+                     Color="LightGray" 
+                     Margin="0,2" 
+                     HorizontalOptions="Fill" />
+            
+            <Label Text="Сбросить фильтры" 
+                   TextColor="Gray" 
+                   FontSize="13" 
+                   TextDecorations="Underline">
+                <Label.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding ResetFiltersCommand}" />
+                </Label.GestureRecognizers>
+            </Label>
+        </VerticalStackLayout>
+
+        <!-- список блюд (отфильтрованная проекция Items) -->
+        <CollectionView Grid.Row="6"
+                        ItemsSource="{Binding Items}"
+                        SelectionMode="None">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="vm:MenuItemViewModel">
+                    <Grid Padding="16,10" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+
+                        <!-- Текст блюда: тап = переход на подробную страницу -->
+                        <VerticalStackLayout Grid.Column="0" Spacing="2">
+                            <VerticalStackLayout.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding OpenDetailsCommand}" />
+                            </VerticalStackLayout.GestureRecognizers>
+                            <Label Text="{Binding Name}"
+                                   FontSize="16" FontAttributes="Bold" />
+                            <Label Text="{Binding Description}"
+                                   FontSize="13" TextColor="Gray"
+                                   MaxLines="2" LineBreakMode="TailTruncation" />
+                            <Label Text="{Binding PriceDisplay}"
+                                   FontSize="14" />
+                        </VerticalStackLayout>
+
+                        <!-- Быстрое добавление в корзину (отключено на стоп-листе) -->
+                        <Button Grid.Column="1"
+                                Text="+"
+                                Command="{Binding AddToCartCommand}"
+                                VerticalOptions="Center"
+                                WidthRequest="48" HeightRequest="48" />
+
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <!-- Индикатор загрузки поверх всего -->
+        <ActivityIndicator Grid.RowSpan="7"
+                           IsRunning="{Binding IsLoading}"
+                           IsVisible="{Binding IsLoading}"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center" />
+
+    </Grid>
+</ContentPage>

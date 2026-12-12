@@ -1,0 +1,76 @@
+﻿using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Refit;
+using Restaurant.Contracts.Menu.Refit;
+using Restaurant.Mobile.WaiterApp.Services;
+using Restaurant.Mobile.WaiterApp.ViewModels;
+using Restaurant.Mobile.WaiterApp.Views;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Restaurant.Mobile.WaiterApp
+{
+    public static class MauiProgram
+    {
+        public static MauiApp CreateMauiApp()
+        {
+            var builder = MauiApp.CreateBuilder();
+            builder
+                .UseMauiApp<App>()
+                .ConfigureFonts(fonts =>
+                {
+                    fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
+                    fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
+                });
+            #region config files
+
+            var assembly = typeof(MauiProgram).Assembly;
+
+            using (var stream = assembly.GetManifestResourceStream("appsettings.json"))
+            {
+                if (stream != null)
+                    builder.Configuration.AddJsonStream(stream);
+            }
+
+#if DEBUG
+            using (var stream = assembly.GetManifestResourceStream("appsettings.Development.json"))
+            {
+                if (stream != null)
+                    builder.Configuration.AddJsonStream(stream);
+            }
+#endif
+            #endregion
+
+            string apiBaseUrl = builder.Configuration.GetValue<string>("ApiSettings:BaseUrl")
+                                ?? "https://api.your-production-domain.com/";
+            var jsonOptions = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                Converters = { new JsonStringEnumConverter() }
+            };
+            var refitSettings = new RefitSettings(new SystemTextJsonContentSerializer(jsonOptions));
+
+            builder.Services
+                .AddRefitClient<IMenuData>(refitSettings)
+                .ConfigureHttpClient(c => c.BaseAddress = new Uri(apiBaseUrl))
+                .AddStandardResilienceHandler();
+
+            builder.Services.AddSingleton<ICartService, CartService>();
+            builder.Services.AddSingleton<INavigationStore, NavigationStore>();
+            builder.Services.AddSingleton<IDialogService, DialogService>();
+
+            builder.Services.AddTransient<MenuViewModel>();
+            builder.Services.AddTransient<MenuPage>();
+            builder.Services.AddTransient<DishDetailViewModel>();
+            builder.Services.AddTransient<DishDetailPage>();
+            builder.Services.AddTransient<CartViewModel>();
+            builder.Services.AddTransient<CartPage>();
+
+#if DEBUG
+            builder.Logging.AddDebug();
+#endif
+
+            return builder.Build();
+        }
+    }
+}

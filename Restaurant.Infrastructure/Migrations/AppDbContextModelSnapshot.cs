@@ -439,6 +439,9 @@ namespace Restaraunt.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamptz");
 
+                    b.Property<string>("DishName")
+                        .HasColumnType("text");
+
                     b.Property<Guid>("MenuItemId")
                         .HasColumnType("uuid");
 
