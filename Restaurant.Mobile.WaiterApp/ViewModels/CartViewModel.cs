@@ -1,6 +1,6 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Restaurant.Domain;
+using Restaurant.Contracts.Orders.Refit;
 using Restaurant.Mobile.WaiterApp.Models;
 using Restaurant.Mobile.WaiterApp.Services;
 using System.Collections.ObjectModel;
@@ -11,8 +11,9 @@ public partial class CartViewModel : ObservableObject
 {
     private readonly ICartService _cart;
     private readonly IDialogService _dialog;
+    private readonly IOrderApi _orders;
 
-    [ObservableProperty] public partial ObservableCollection<CartLineItem> Items { get; set; } = new();
+    [ObservableProperty] public partial ObservableCollection<CartLine> Items { get; set; } = new();
 
     [ObservableProperty] public partial bool IsEmpty { get; set; } = true;
     [ObservableProperty] public partial decimal TotalAmount { get; set; }
@@ -26,20 +27,20 @@ public partial class CartViewModel : ObservableObject
     public bool HasItems => !IsEmpty;
     public bool HasError => !string.IsNullOrWhiteSpace(ValidationError);
 
-    public CartViewModel(ICartService cart, IDialogService dialog)
+    public CartViewModel(ICartService cart, IDialogService dialog, IOrderApi orders)
     {
         _cart = cart;
         _dialog = dialog;
+        _orders = orders;
         RefreshCart();
     }
 
-    /// <summary>Перестроить UI-проекции из OrderItem сервиса. Вызывается из CartPage.OnAppearing.</summary>
     public void RefreshCart()
     {
         Items.Clear();
-        foreach (var oi in _cart.Items)
-            Items.Add(new CartLineItem(oi.OrderItemId, oi.DishName ?? "Блюдо", oi.Qty, oi.UnitPrice, oi.Notes, oi.Course, oi.Seat));
-        
+        foreach (var line in _cart.Items)
+            Items.Add(line);
+
         RecomputeSummary();
     }
 
@@ -51,18 +52,18 @@ public partial class CartViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void IncreaseQty(CartLineItem item)
+    private void IncreaseQty(CartLine item)
     {
         var idx = Items.IndexOf(item);
         if (idx < 0) return;
         var newQty = item.Qty + 1;
-        _cart.SetQty(item.OrderItemId, newQty);
+        _cart.SetQty(item.LineId, newQty);
         Items[idx] = item with { Qty = newQty };
         RecomputeSummary();
     }
 
     [RelayCommand]
-    private void DecreaseQty(CartLineItem item)
+    private void DecreaseQty(CartLine item)
     {
         if (item.Qty <= 1)
         {
@@ -72,15 +73,15 @@ public partial class CartViewModel : ObservableObject
         var idx = Items.IndexOf(item);
         if (idx < 0) return;
         var newQty = item.Qty - 1;
-        _cart.SetQty(item.OrderItemId, newQty);
+        _cart.SetQty(item.LineId, newQty);
         Items[idx] = item with { Qty = newQty };
         RecomputeSummary();
     }
 
     [RelayCommand]
-    private void RemoveItem(CartLineItem item)
+    private void RemoveItem(CartLine item)
     {
-        _cart.Remove(item.OrderItemId);
+        _cart.Remove(item.LineId);
         Items.Remove(item);
         RecomputeSummary();
     }
@@ -95,7 +96,9 @@ public partial class CartViewModel : ObservableObject
             SetValidationError("Корзина пуста");
             return;
         }
-        if (string.IsNullOrWhiteSpace(TableNumber))
+
+        string cleanTableNumber = TableNumber.Trim();
+        if (string.IsNullOrWhiteSpace(cleanTableNumber))
         {
             SetValidationError("Укажите номер стола");
             return;
@@ -106,16 +109,37 @@ public partial class CartViewModel : ObservableObject
         if (_operationId == Guid.Empty)
             _operationId = Guid.CreateVersion7();
 
-        //var request = new CreateOrderRequest(
-        //    OperationId: _operationId,
-        //    Source: OrderSource.Hall,
-        //    TableNumber: TableNumber.Trim(),
-        //    Covers: covers,
-        //    Items: _cart.Items.Select(oi => new CreateOrderItemRequest(
-        //        oi.MenuItemId, oi.StationId, oi.UnitPrice, oi.Qty, oi.Course, oi.Seat, oi.Notes)).ToList());
+        var request = _cart.BuildCreateRequest(_operationId, cleanTableNumber, covers);
 
-        await _dialog.ShowAlertAsync(
-            "Заказ сформирован", "Заказ сформирован");
+        var resp = await _orders.CreateAsync(request);
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            // Читаем реальное сообщение от сервера (например: "Table '99' not found.")
+            string serverMessage = resp.Error?.Message ?? resp.ReasonPhrase ?? "Неизвестная ошибка сервера";
+
+            // Если сервер вернул 404, значит стол или блюдо не найдены. Делаем сообщение понятным.
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                SetValidationError($"Стол не найден: проверьте номер. ({serverMessage})");
+            }
+            else
+            {
+                SetValidationError($"Ошибка отправки: {serverMessage}");
+            }
+            return;
+        }
+
+        var createdOrder = resp.Content;
+
+        // Очищаем корзину и поля ввода для следующего заказа
+        _cart.Clear();
+        RefreshCart();
+        TableNumber = string.Empty;
+        GuestsText = string.Empty;
+        _operationId = Guid.Empty; // Сбрасываем для следующего нового заказа
+
+        await _dialog.ShowAlertAsync("Успех", $"Заказ №{createdOrder.Number} успешно отправлен на кухню!");
     }
 
     private void SetValidationError(string message)

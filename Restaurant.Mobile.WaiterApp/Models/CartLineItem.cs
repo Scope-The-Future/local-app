@@ -1,16 +1,16 @@
 ﻿namespace Restaurant.Mobile.WaiterApp.Models;
 
-public sealed record CartLineItem(
-    Guid OrderItemId,
+public sealed record CartLine(
+    Guid LineId,
+    Guid MenuItemId,
     string DishName,
+    decimal DisplayPrice,
     int Qty,
-    decimal UnitPrice,
-    string? Notes,
     int? Course,
-    short? Seat
-)
+    short? Seat,
+    string? Notes)
 {
-    public decimal TotalPrice => Qty * UnitPrice;
+    public decimal TotalPrice => Qty * DisplayPrice;
     public string CourseDisplay => Course.HasValue ? $"Курс {Course}" : "Сразу";
     public string SeatDisplay => Seat.HasValue ? $"Место {Seat}" : "Общий";
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);

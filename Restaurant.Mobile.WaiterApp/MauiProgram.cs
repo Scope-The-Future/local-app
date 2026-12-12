@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Logging;
 using Refit;
 using Restaurant.Contracts.Menu.Refit;
+using Restaurant.Contracts.Orders.Refit;
 using Restaurant.Mobile.WaiterApp.Services;
 using Restaurant.Mobile.WaiterApp.ViewModels;
 using Restaurant.Mobile.WaiterApp.Views;
@@ -52,6 +53,11 @@ namespace Restaurant.Mobile.WaiterApp
 
             builder.Services
                 .AddRefitClient<IMenuData>(refitSettings)
+                .ConfigureHttpClient(c => c.BaseAddress = new Uri(apiBaseUrl))
+                .AddStandardResilienceHandler();
+
+            builder.Services
+                .AddRefitClient<IOrderApi>(refitSettings)
                 .ConfigureHttpClient(c => c.BaseAddress = new Uri(apiBaseUrl))
                 .AddStandardResilienceHandler();
 
