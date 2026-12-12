@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.WaiterApp.ViewModels"
+             x:Class="Restaurant.Mobile.WaiterApp.Views.MenuPage"
+             x:DataType="vm:MenuViewModel" 
+             Title="{Binding MenuName}">
+    <Grid RowDefinitions="Auto,Auto,*">
+
+        <!-- Шапка: название меню + строка ошибки -->
+        <VerticalStackLayout Grid.Row="0" Padding="16,12" Spacing="4">
+            <Label Text="{Binding MenuName}"
+                   FontSize="20" FontAttributes="Bold" />
+            <Label Text="{Binding ErrorMessage}"
+                   IsVisible="{Binding HasError}"
+                   TextColor="Red" FontSize="13" />
+        </VerticalStackLayout>
+        <Entry Grid.Row="1"
+               Placeholder="Поиск по названию…"
+               Text="{Binding SearchText, UpdateSourceEventName=TextChanged}"
+               ClearButtonVisibility="WhileEditing"
+               Margin="16,0"
+               ReturnType="Search" />
+        <!-- Список блюд -->
+        <CollectionView Grid.Row="2"
+                        ItemsSource="{Binding Items}"
+                        SelectionMode="None">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="vm:MenuItemViewModel">
+                    <Grid Padding="16,10" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <VerticalStackLayout Grid.Column="0" Spacing="2">
+                            <VerticalStackLayout.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding OpenDetailsCommand}" />
+                            </VerticalStackLayout.GestureRecognizers>
+                            <Label Text="{Binding Name}"
+                                   FontSize="16" FontAttributes="Bold" />
+                            <Label Text="{Binding Description}"
+                                   FontSize="13" TextColor="Gray"
+                                   MaxLines="2" LineBreakMode="TailTruncation" />
+                            <Label Text="{Binding PriceDisplay}"
+                                   FontSize="14" />
+                        </VerticalStackLayout>
+
+                        <Button Grid.Column="1"
+                                Text="+"
+                                Command="{Binding AddToCartCommand}"
+                                VerticalOptions="Center"
+                                WidthRequest="48" HeightRequest="48" />
+
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <ActivityIndicator Grid.RowSpan="3"
+                           IsRunning="{Binding IsLoading}"
+                           IsVisible="{Binding IsLoading}"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center" />
+
+    </Grid>
+</ContentPage>
