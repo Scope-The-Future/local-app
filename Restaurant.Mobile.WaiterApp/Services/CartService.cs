@@ -12,7 +12,7 @@ internal sealed class CartService : ICartService
 
     public IReadOnlyList<OrderItem> Items => _items;
 
-    public OrderItem Add(Guid menuItemId, Station station, decimal unitPrice, int qty, int? course, short? seat, string? notes)
+    public OrderItem Add(Guid menuItemId, Station station, decimal unitPrice, int qty, int? course, short? seat, string? notes, string? dishName)
     {
         var item = new OrderItem
         {
@@ -20,6 +20,7 @@ internal sealed class CartService : ICartService
             OrderId = Guid.Empty,
             MenuItemId = menuItemId,
             StationId = StationToId(station),
+            DishName = dishName,
             UnitPrice = unitPrice,
             Qty = Math.Max(1, qty),
             Course = course,

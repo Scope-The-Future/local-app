@@ -10,6 +10,7 @@ public class OrderItem
     public Guid MenuItemId { get; set; }                     // -> Dish.DishId (снапшот ссылки; Restrict)
     public short StationId { get; set; }                     // -> PreparationStation.Id (снапшот станции из меню; SMALLINT)
 
+    public string? DishName { get; set; }
     [NonNegative] public decimal UnitPrice { get; set; }     // снапшот цены за единицу на момент заказа
     [Range(1, int.MaxValue)] public int Qty { get; set; }    // количество порций (>0); integer (не smallint)
     public int? Course { get; set; }                         // номер курса (1,2,3...); null = «подать сразу» (очередь сортируется по курсу)

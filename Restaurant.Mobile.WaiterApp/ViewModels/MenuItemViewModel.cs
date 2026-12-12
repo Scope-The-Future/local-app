@@ -54,7 +54,7 @@ public sealed partial class MenuItemViewModel : ObservableObject
 
     /// <summary>Быстрое добавление в корзину (1 шт, без модификаторов). Отключено на стоп-листе.</summary>
     [RelayCommand(CanExecute = nameof(CanAddToCart))]
-    private void AddToCart() => _cart.Add(DishId, Station, Price, qty: 1, course: null, seat: null, notes: null);
+    private void AddToCart() => _cart.Add(DishId, Station, Price, qty: 1, course: null, seat: null, notes: null, dishName: Name);
 
     private bool CanAddToCart() => IsAvailable;
 

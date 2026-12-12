@@ -160,7 +160,7 @@ public sealed partial class DishDetailViewModel : ObservableObject
         short? seat = short.TryParse(SeatText, out var sv) ? sv : null;
         string? notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim();
 
-        _cart.Add(_sel.Dish.DishId, _sel.Dish.Station, _sel.DisplayPrice, Qty, SelectedCourseOption?.Value, seat, notes);
+        _cart.Add(_sel.Dish.DishId, _sel.Dish.Station, _sel.DisplayPrice, Qty, SelectedCourseOption?.Value, seat, notes, _sel.Dish.Name);
 
         await Shell.Current.GoToAsync("..");
     }

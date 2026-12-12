@@ -7,83 +7,107 @@
              x:DataType="vm:CartViewModel"
              Title="Корзина">
 
-    <Grid RowDefinitions="*, Auto">
-        <VerticalStackLayout Grid.Row="0" 
-                             IsVisible="{Binding IsEmpty}" 
-                             VerticalOptions="Center" 
-                             HorizontalOptions="Center" 
-                             Spacing="12">
-            <Label Text="🛒" FontSize="48" HorizontalOptions="Center" />
-            <Label Text="Корзина пуста" FontSize="20" FontAttributes="Bold" TextColor="#374151" />
-            <Label Text="Добавьте блюда из меню" TextColor="#6B7280" HorizontalOptions="Center" />
-        </VerticalStackLayout>
+    <Grid RowDefinitions="Auto,*,Auto">
+        <Grid Grid.Row="0"
+              ColumnDefinitions="*,*"
+              ColumnSpacing="10"
+              Padding="12,8"
+              IsVisible="{Binding HasItems}">
+            <VerticalStackLayout Grid.Column="0" Spacing="2">
+                <Label Text="Стол" FontSize="12" TextColor="#6B7280" />
+                <Entry Text="{Binding TableNumber}"
+                       Placeholder="№ стола"
+                       Keyboard="Numeric"
+                       ReturnType="Next" />
+            </VerticalStackLayout>
+            <VerticalStackLayout Grid.Column="1" Spacing="2">
+                <Label Text="Гости" FontSize="12" TextColor="#6B7280" />
+                <Entry Text="{Binding GuestsText}"
+                       Placeholder="необязательно"
+                       Keyboard="Numeric" />
+            </VerticalStackLayout>
+        </Grid>
 
-        <CollectionView Grid.Row="0" 
-                        ItemsSource="{Binding Items}" 
-                        IsVisible="{Binding IsEmpty, Converter={StaticResource InverseBoolConverter}}">
-
-        <CollectionView.ItemTemplate>
+        <!-- список позиций / пустое состояние -->
+        <CollectionView Grid.Row="1"
+                        ItemsSource="{Binding Items}"
+                        SelectionMode="None"
+                        IsVisible="{Binding HasItems}">
+            <CollectionView.ItemTemplate>
                 <DataTemplate x:DataType="models:CartLineItem">
-                    <Border Margin="12,6" 
-                            Padding="16" 
-                            BackgroundColor="White" 
-                            Stroke="#E5E7EB" 
-                            StrokeThickness="1" 
-                            StrokeShape="RoundRectangle 12">
+                    <Border Margin="10,3"
+                            Padding="12,8"
+                            BackgroundColor="White"
+                            Stroke="#E5E7EB"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 8">
 
-                        <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="8" ColumnSpacing="12">
+                        <Grid RowDefinitions="Auto,Auto"
+                              ColumnDefinitions="*,Auto"
+                              RowSpacing="4"
+                              ColumnSpacing="10">
 
-                            <VerticalStackLayout Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-                                <Label Text="{Binding DishName}" FontSize="16" FontAttributes="Bold" TextColor="#111827" />
+                            <!-- Название + степпер количества -->
+                            <Label Grid.Row="0" Grid.Column="0"
+                                   Text="{Binding DishName}"
+                                   FontSize="15" FontAttributes="Bold" TextColor="#111827"
+                                   MaxLines="2" LineBreakMode="TailTruncation" />
 
-                                <HorizontalStackLayout Spacing="8" IsVisible="{Binding Notes, Converter={StaticResource IsNotNullOrEmptyConverter}}">
-                                    <Label Text="📝" FontSize="12" />
-                                    <Label Text="{Binding Notes}" FontSize="12" TextColor="#6B7280" LineBreakMode="WordWrap" />
-                                </HorizontalStackLayout>
-                            </VerticalStackLayout>
-
-                            <!-- Теги курса и места -->
-                            <HorizontalStackLayout Grid.Row="1" Grid.Column="0" Spacing="8">
-                                <Border Padding="6,2" BackgroundColor="#EEF2FF" Stroke="Transparent" StrokeShape="RoundRectangle 6">
-                                    <Label Text="{Binding CourseDisplay}" FontSize="11" TextColor="#4F46E5" />
-                                </Border>
-                                <Border Padding="6,2" BackgroundColor="#F0FDF4" Stroke="Transparent" StrokeShape="RoundRectangle 6">
-                                    <Label Text="{Binding SeatDisplay}" FontSize="11" TextColor="#16A34A" />
-                                </Border>
-                            </HorizontalStackLayout>
-
-                            <!-- Управление количеством -->
-                            <HorizontalStackLayout Grid.Row="1" Grid.Column="1" Spacing="12" VerticalOptions="Center">
-                                <Button Text="−" 
+                            <HorizontalStackLayout Grid.Row="0" Grid.Column="1" Spacing="6" VerticalOptions="Center">
+                                <Button Text="−"
                                         Command="{Binding Source={RelativeSource AncestorType={x:Type vm:CartViewModel}}, Path=DecreaseQtyCommand}"
                                         CommandParameter="{Binding .}"
-                                        WidthRequest="32" HeightRequest="32" Padding="0" CornerRadius="16"
-                                        BackgroundColor="#F3F4F6" TextColor="#111827" />
-
-                                <Label Text="{Binding Qty}" FontSize="16" FontAttributes="Bold" VerticalOptions="Center" WidthRequest="24" HorizontalTextAlignment="Center" />
-
-                                <Button Text="+" 
+                                        WidthRequest="30" HeightRequest="30" Padding="0" CornerRadius="15"
+                                        BackgroundColor="#F3F4F6" TextColor="#111827" FontSize="16" />
+                                <Label Text="{Binding Qty}"
+                                       FontSize="15" FontAttributes="Bold"
+                                       VerticalOptions="Center"
+                                       WidthRequest="22" HorizontalTextAlignment="Center" />
+                                <Button Text="+"
                                         Command="{Binding Source={RelativeSource AncestorType={x:Type vm:CartViewModel}}, Path=IncreaseQtyCommand}"
                                         CommandParameter="{Binding .}"
-                                        WidthRequest="32" HeightRequest="32" Padding="0" CornerRadius="16"
-                                        BackgroundColor="#2563EB" TextColor="White" />
+                                        WidthRequest="30" HeightRequest="30" Padding="0" CornerRadius="15"
+                                        BackgroundColor="#2563EB" TextColor="White" FontSize="16" />
                             </HorizontalStackLayout>
 
-                            <!-- Цена и удаление -->
-                            <Grid Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto">
-                                <VerticalStackLayout VerticalOptions="Center">
-                                    <Label Text="{Binding UnitPrice, StringFormat='{0:0.##} ₽ / шт'}" FontSize="12" TextColor="#6B7280" />
-                                    <Label Text="{Binding TotalPrice, StringFormat='{0:0.##} ₽'}" FontSize="18" FontAttributes="Bold" TextColor="#111827" />
+                            <!-- Теги курса/места (всегда: «Сразу»/«Общий» по умолчанию) + заметки | цена + удалить -->
+                            <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                                  ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                <VerticalStackLayout Grid.Column="0" Spacing="3">
+                                    <HorizontalStackLayout Spacing="6">
+                                        <Border Padding="6,1"
+                                                BackgroundColor="#EEF2FF" Stroke="Transparent"
+                                                StrokeShape="RoundRectangle 5">
+                                            <Label Text="{Binding CourseDisplay}" FontSize="11" TextColor="#4F46E5" />
+                                        </Border>
+                                        <Border Padding="6,1"
+                                                BackgroundColor="#F0FDF4" Stroke="Transparent"
+                                                StrokeShape="RoundRectangle 5">
+                                            <Label Text="{Binding SeatDisplay}" FontSize="11" TextColor="#16A34A" />
+                                        </Border>
+                                    </HorizontalStackLayout>
+                                    <Label Text="{Binding Notes}"
+                                           FontSize="12" TextColor="#6B7280"
+                                           IsVisible="{Binding HasNotes}"
+                                           LineBreakMode="WordWrap" />
                                 </VerticalStackLayout>
 
-                                <Button Text="🗑️" 
-                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:CartViewModel}}, Path=RemoveItemCommand}"
-                                        CommandParameter="{Binding .}"
-                                        BackgroundColor="Transparent" 
-                                        TextColor="#EF4444" 
-                                        FontSize="20"
-                                        HorizontalOptions="End" 
-                                        VerticalOptions="Center" />
+                                <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                                    <VerticalStackLayout HorizontalOptions="End">
+                                        <Label Text="{Binding UnitPrice, StringFormat='{0:0.##} ₽/шт'}"
+                                               FontSize="11" TextColor="#9CA3AF" HorizontalTextAlignment="End" />
+                                        <Label Text="{Binding TotalPrice, StringFormat='{0:0.##} ₽'}"
+                                               FontSize="15" FontAttributes="Bold" TextColor="#111827"
+                                               HorizontalTextAlignment="End" />
+                                    </VerticalStackLayout>
+                                    <Button Text="Удалить"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type vm:CartViewModel}}, Path=RemoveItemCommand}"
+                                            CommandParameter="{Binding .}"
+                                            BackgroundColor="Transparent"
+                                            TextColor="#EF4444"
+                                            FontSize="12"
+                                            Padding="6,2" />
+                                </HorizontalStackLayout>
                             </Grid>
                         </Grid>
                     </Border>
@@ -91,31 +115,48 @@
             </CollectionView.ItemTemplate>
         </CollectionView>
 
-        <!-- Футер с итогом и кнопкой -->
-        <Border Grid.Row="1" 
-                BackgroundColor="White" 
-                Stroke="#E5E7EB" 
-                StrokeThickness="1" 
-                Padding="20">
-            <VerticalStackLayout Spacing="16">
+        <!-- Пустое состояние -->
+        <VerticalStackLayout Grid.Row="1"
+                             IsVisible="{Binding IsEmpty}"
+                             VerticalOptions="Center"
+                             HorizontalOptions="Center"
+                             Spacing="6">
+            <Label Text="Корзина пуста"
+                   FontSize="18" FontAttributes="Bold" TextColor="#374151"
+                   HorizontalOptions="Center" />
+            <Label Text="Добавьте блюда из меню"
+                   TextColor="#6B7280"
+                   HorizontalOptions="Center" />
+        </VerticalStackLayout>
+
+        <!-- итог + кнопка -->
+        <Border Grid.Row="2"
+                BackgroundColor="White"
+                Stroke="#E5E7EB"
+                StrokeThickness="1"
+                Padding="12,10">
+            <VerticalStackLayout Spacing="8">
                 <Grid ColumnDefinitions="*,Auto">
-                    <Label Text="Итого:" FontSize="18" TextColor="#6B7280" />
-                    <Label Grid.Column="1" 
-                           Text="{Binding TotalAmount, StringFormat='{0:0.##} ₽'}" 
-                           FontSize="24" 
-                           FontAttributes="Bold" 
-                           TextColor="#111827" />
+                    <Label Text="Итого"
+                           FontSize="14" TextColor="#6B7280" />
+                    <Label Grid.Column="1"
+                           Text="{Binding TotalAmount, StringFormat='{0:0.##} ₽'}"
+                           FontSize="18" FontAttributes="Bold" TextColor="#111827" />
                 </Grid>
+
+                <Label Text="{Binding ValidationError}"
+                       TextColor="#EF4444"
+                       FontSize="12"
+                       IsVisible="{Binding HasError}" />
 
                 <Button Text="Оформить заказ"
                         Command="{Binding CheckoutCommand}"
                         BackgroundColor="#2563EB"
                         TextColor="White"
-                        FontSize="16"
-                        FontAttributes="Bold"
-                        Padding="0,16"
-                        CornerRadius="12"
-                        IsEnabled="{Binding IsEmpty, Converter={StaticResource InverseBoolConverter}}"/>
+                        FontSize="15" FontAttributes="Bold"
+                        Padding="0,14"
+                        CornerRadius="10"
+                        IsEnabled="{Binding HasItems}" />
             </VerticalStackLayout>
         </Border>
 

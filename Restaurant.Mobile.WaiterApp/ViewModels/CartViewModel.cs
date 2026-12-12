@@ -1,97 +1,126 @@
-﻿using System.Collections.ObjectModel;
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Restaurant.Mobile.WaiterApp.Services;
+using Restaurant.Domain;
 using Restaurant.Mobile.WaiterApp.Models;
+using Restaurant.Mobile.WaiterApp.Services;
+using System.Collections.ObjectModel;
 
 namespace Restaurant.Mobile.WaiterApp.ViewModels;
 
 public partial class CartViewModel : ObservableObject
 {
     private readonly ICartService _cart;
-    private readonly IDialogService _dialogService;
+    private readonly IDialogService _dialog;
 
     [ObservableProperty] public partial ObservableCollection<CartLineItem> Items { get; set; } = new();
 
-    [ObservableProperty] public partial bool IsEmpty { get; set; }
-
+    [ObservableProperty] public partial bool IsEmpty { get; set; } = true;
     [ObservableProperty] public partial decimal TotalAmount { get; set; }
 
-    public CartViewModel(ICartService cart, IDialogService dialogService)
+    [ObservableProperty] public partial string TableNumber { get; set; } = string.Empty;
+    [ObservableProperty] public partial string GuestsText { get; set; } = string.Empty;
+    [ObservableProperty] public partial string ValidationError { get; set; } = string.Empty;
+
+    private Guid _operationId = Guid.Empty;
+
+    public bool HasItems => !IsEmpty;
+    public bool HasError => !string.IsNullOrWhiteSpace(ValidationError);
+
+    public CartViewModel(ICartService cart, IDialogService dialog)
     {
         _cart = cart;
-        _dialogService = dialogService;
+        _dialog = dialog;
         RefreshCart();
     }
 
+    /// <summary>Перестроить UI-проекции из OrderItem сервиса. Вызывается из CartPage.OnAppearing.</summary>
     public void RefreshCart()
     {
         Items.Clear();
+        foreach (var oi in _cart.Items)
+            Items.Add(new CartLineItem(oi.OrderItemId, oi.DishName ?? "Блюдо", oi.Qty, oi.UnitPrice, oi.Notes, oi.Course, oi.Seat));
+        
+        RecomputeSummary();
+    }
 
-        var rawItems = _cart.Items;
-
-        // Заглушка
-        if (rawItems.Count == 0)
-        {
-            Items.Add(new CartLineItem(Guid.NewGuid(), "Стейк Рибай", 2, 2500m, "Прожарка Medium, без перца", 1, null));
-            Items.Add(new CartLineItem(Guid.NewGuid(), "Цезарь с курицей", 1, 650m, "Соус отдельно", null, 2));
-            Items.Add(new CartLineItem(Guid.NewGuid(), "Лимонад Домашний", 3, 300m, null, null, null));
-        }
-        else
-        {
-            foreach (var item in rawItems)
-            {
-                Items.Add(new CartLineItem(
-                    item.OrderItemId,
-                    $"Блюдо ID: {item.MenuItemId.ToString()[..8]}", // Временное имя
-                    item.Qty,
-                    item.UnitPrice,
-                    item.Notes,
-                    item.Course,
-                    item.Seat
-                ));
-            }
-        }
-
+    private void RecomputeSummary()
+    {
         IsEmpty = Items.Count == 0;
         TotalAmount = Items.Sum(x => x.TotalPrice);
+        OnPropertyChanged(nameof(HasItems));
     }
 
     [RelayCommand]
     private void IncreaseQty(CartLineItem item)
     {
-        _cart.SetQty(item.OrderItemId, item.Qty + 1);
-        RefreshCart();
+        var idx = Items.IndexOf(item);
+        if (idx < 0) return;
+        var newQty = item.Qty + 1;
+        _cart.SetQty(item.OrderItemId, newQty);
+        Items[idx] = item with { Qty = newQty };
+        RecomputeSummary();
     }
 
     [RelayCommand]
     private void DecreaseQty(CartLineItem item)
     {
-        if (item.Qty > 1)
+        if (item.Qty <= 1)
         {
-            _cart.SetQty(item.OrderItemId, item.Qty - 1);
-            RefreshCart();
+            RemoveItem(item);
+            return;
         }
-        else
-        {
-            RemoveItemCommand.Execute(item);
-        }
+        var idx = Items.IndexOf(item);
+        if (idx < 0) return;
+        var newQty = item.Qty - 1;
+        _cart.SetQty(item.OrderItemId, newQty);
+        Items[idx] = item with { Qty = newQty };
+        RecomputeSummary();
     }
 
     [RelayCommand]
     private void RemoveItem(CartLineItem item)
     {
         _cart.Remove(item.OrderItemId);
-        RefreshCart();
+        Items.Remove(item);
+        RecomputeSummary();
     }
 
     [RelayCommand]
     private async Task CheckoutAsync()
     {
-        if (IsEmpty) return;
+        SetValidationError(string.Empty);
 
-        await _dialogService.ShowAlertAsync("Корзина", "Заказ отправлен на кухню!", "OK");
-        Items.Clear();
-        RefreshCart();
+        if (IsEmpty)
+        {
+            SetValidationError("Корзина пуста");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(TableNumber))
+        {
+            SetValidationError("Укажите номер стола");
+            return;
+        }
+
+        short? covers = short.TryParse(GuestsText, out var g) && g > 0 ? g : null;
+
+        if (_operationId == Guid.Empty)
+            _operationId = Guid.CreateVersion7();
+
+        //var request = new CreateOrderRequest(
+        //    OperationId: _operationId,
+        //    Source: OrderSource.Hall,
+        //    TableNumber: TableNumber.Trim(),
+        //    Covers: covers,
+        //    Items: _cart.Items.Select(oi => new CreateOrderItemRequest(
+        //        oi.MenuItemId, oi.StationId, oi.UnitPrice, oi.Qty, oi.Course, oi.Seat, oi.Notes)).ToList());
+
+        await _dialog.ShowAlertAsync(
+            "Заказ сформирован", "Заказ сформирован");
+    }
+
+    private void SetValidationError(string message)
+    {
+        ValidationError = message;
+        OnPropertyChanged(nameof(HasError));
     }
 }
