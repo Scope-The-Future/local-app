@@ -1,20 +1,29 @@
-﻿using Restaurant.Domain;
+﻿using Restaurant.Contracts.Orders.DTO;
+using Restaurant.Domain;
+using Restaurant.Mobile.WaiterApp.Models;
 
 namespace Restaurant.Mobile.WaiterApp.Services;
 
 public interface ICartService
 {
-    IReadOnlyList<OrderItem> Items { get; }
+    IReadOnlyList<CartLine> Items { get; }
 
     /// <summary>
-    /// Создать OrderItem для блюда и положить в корзину. Возвращает созданную позицию —
-    /// её OrderItemId нужен будущей странице корзины для Remove/SetQty
+    /// Положить блюдо в корзину. Только UI-данные + MenuItemId
     /// </summary>
-    OrderItem Add(Guid menuItemId, Station station, decimal unitPrice, int qty, int? course, short? seat, string? notes, string? dishName);
+    CartLine Add(Guid menuItemId, string dishName, decimal displayPrice, int qty, int? course, short? seat, string? notes);
 
-    /// <summary>Удалить позицию по OrderItemId. true — если позиция была</summary>
-    bool Remove(Guid orderItemId);
+    /// <summary>Удалить строку по LineId. true — если строка была</summary>
+    bool Remove(Guid lineId);
 
-    /// <summary>Изменить количество позиции. true — если позиция найдена</summary>
-    bool SetQty(Guid orderItemId, int qty);
+    /// <summary>Изменить количество строки. true — если строка найдена</summary>
+    bool SetQty(Guid lineId, int qty);
+
+    /// <summary>Очистить корзину (после успешной отправки заказа)</summary>
+    void Clear();
+
+    /// <summary>
+    /// Собрать идемпотентный CreateOrderRequest из текущей корзины
+    /// </summary>
+    CreateOrderRequest BuildCreateRequest(Guid operationId, string tableNumber, short? covers);
 }

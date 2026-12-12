@@ -1,4 +1,6 @@
-﻿using Restaurant.Domain;
+﻿using Restaurant.Contracts.Orders.DTO;
+using Restaurant.Domain;
+using Restaurant.Mobile.WaiterApp.Models;
 
 namespace Restaurant.Mobile.WaiterApp.Services;
 
@@ -8,62 +10,52 @@ namespace Restaurant.Mobile.WaiterApp.Services;
 /// </summary>
 internal sealed class CartService : ICartService
 {
-    private readonly List<OrderItem> _items = new();
+    private readonly List<CartLine> _items = new();
 
-    public IReadOnlyList<OrderItem> Items => _items;
+    public IReadOnlyList<CartLine> Items => _items;
 
-    public OrderItem Add(Guid menuItemId, Station station, decimal unitPrice, int qty, int? course, short? seat, string? notes, string? dishName)
+    public CartLine Add(Guid menuItemId, string dishName, decimal displayPrice, int qty, int? course, short? seat, string? notes)
     {
-        var item = new OrderItem
-        {
-            OrderItemId = Guid.CreateVersion7(),
-            OrderId = Guid.Empty,
-            MenuItemId = menuItemId,
-            StationId = StationToId(station),
-            DishName = dishName,
-            UnitPrice = unitPrice,
-            Qty = Math.Max(1, qty),
-            Course = course,
-            Seat = seat,
-            Notes = notes,
-            Status = OrderItemStatus.Accepted,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow,
-        };
+        var line = new CartLine(
+            LineId: Guid.CreateVersion7(),
+            MenuItemId: menuItemId,
+            DishName: dishName,
+            DisplayPrice: displayPrice,
+            Qty: Math.Max(1, qty),
+            Course: course,
+            Seat: seat,
+            Notes: notes);
 
-        _items.Add(item);
-        return item;
+        _items.Add(line);
+        return line;
     }
 
-    public bool Remove(Guid orderItemId)
+    public bool Remove(Guid lineId)
     {
-        int n = _items.RemoveAll(i => i.OrderItemId == orderItemId);
+        int n = _items.RemoveAll(i => i.LineId == lineId);
         return n > 0;
     }
 
-    public bool SetQty(Guid orderItemId, int qty)
+    public bool SetQty(Guid lineId, int qty)
     {
         if (qty < 1)
             return false;
 
-        var item = _items.FirstOrDefault(i => i.OrderItemId == orderItemId);
-        if (item is null)
+        var idx = _items.FindIndex(i => i.LineId == lineId);
+        if (idx < 0)
             return false;
 
-        item.Qty = qty;
-        item.UpdatedAt = DateTime.UtcNow;
+        _items[idx] = _items[idx] with { Qty = qty };
         return true;
     }
 
-    /// <summary>
-    /// Station (enum, DbCode kitchen/bar/pastry) → PreparationStation.Id (smallint 1/2/3).
-    /// Cast (short)enum дал бы 0/1/2 — неверно; явный маппинг по сиду справочника станций.
-    /// </summary>
-    private static short StationToId(Station s) => s switch
-    {
-        Station.Kitchen => 1,
-        Station.Bar => 2,
-        Station.Pastry => 3,
-        _ => 1,
-    };
+    public void Clear() => _items.Clear();
+
+    public CreateOrderRequest BuildCreateRequest(Guid operationId, string tableNumber, short? covers)
+        => new(
+            OperationId: operationId,
+            TableNumber: string.IsNullOrWhiteSpace(tableNumber) ? null : tableNumber.Trim(),
+            Covers: covers,
+            Items: _items.Select(l => new CreateOrderItemRequest(
+                l.MenuItemId, l.Qty, l.Course, l.Seat, l.Notes)).ToList());
 }
