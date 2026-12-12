@@ -144,7 +144,24 @@ public sealed partial class DishDetailViewModel : ObservableObject
     {
         if (_sel is null) return;
 
-        
+        foreach (var g in ModifierGroups)
+        {
+            int selected = g.Options.Count(o => o.IsSelected);
+            if (selected < g.MinSelect)
+            {
+                ValidationError = g.MinSelect == 1
+                    ? $"«{g.Name}»: нужно выбрать вариант."
+                    : $"«{g.Name}»: нужно выбрать минимум {g.MinSelect}.";
+                return;
+            }
+        }
+        ValidationError = string.Empty;
+
+        short? seat = short.TryParse(SeatText, out var sv) ? sv : null;
+        string? notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim();
+
+        _cart.Add(_sel.Dish.DishId, _sel.Dish.Station, _sel.DisplayPrice, Qty, SelectedCourseOption?.Value, seat, notes);
+
         await Shell.Current.GoToAsync("..");
     }
 

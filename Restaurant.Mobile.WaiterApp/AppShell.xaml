@@ -7,7 +7,17 @@
     xmlns:views="clr-namespace:Restaurant.Mobile.WaiterApp.Views"
     Title="Restaurant.Mobile.WaiterApp">
 
-    <ShellContent Title="Меню"
-                  ContentTemplate="{DataTemplate views:MenuPage}"
-                  Route="menu" />
+    <TabBar>
+        <Tab Title="Меню" Icon="icon_menu.png">
+            <ShellContent 
+                ContentTemplate="{DataTemplate views:MenuPage}" 
+                Route="menu" />
+        </Tab>
+
+        <Tab Title="Корзина" Icon="icon_cart.png">
+            <ShellContent 
+                ContentTemplate="{DataTemplate views:CartPage}" 
+                Route="cart" />
+        </Tab>
+    </TabBar>
 </Shell>

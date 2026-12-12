@@ -57,11 +57,14 @@ namespace Restaurant.Mobile.WaiterApp
 
             builder.Services.AddSingleton<ICartService, CartService>();
             builder.Services.AddSingleton<INavigationStore, NavigationStore>();
+            builder.Services.AddSingleton<IDialogService, DialogService>();
 
             builder.Services.AddTransient<MenuViewModel>();
             builder.Services.AddTransient<MenuPage>();
             builder.Services.AddTransient<DishDetailViewModel>();
             builder.Services.AddTransient<DishDetailPage>();
+            builder.Services.AddTransient<CartViewModel>();
+            builder.Services.AddTransient<CartPage>();
 
 #if DEBUG
             builder.Logging.AddDebug();
