@@ -18,6 +18,12 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Refit" />
     <PackageReference Include="Swashbuckle.AspNetCore" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="Protos\gateway_ws.proto" GrpcServices="None" />
   </ItemGroup>
 
   <ItemGroup>

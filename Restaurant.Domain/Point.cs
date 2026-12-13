@@ -20,4 +20,12 @@ public sealed class Point
 
     public bool IsActive { get; set; }
     public DateTime CreatedAt { get; set; }
+    [MaxLength(512)]
+    public string? GatewayWsUrl { get; set; }
+    [MaxLength(512)]
+    public string? FleetSyncBaseUrl { get; set; }
+    [MaxLength(256)]
+    public string? PointToken { get; set; }
+    [MaxLength(256)]
+    public string? PushToken { get; set; }
 }

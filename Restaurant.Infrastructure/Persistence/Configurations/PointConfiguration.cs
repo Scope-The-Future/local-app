@@ -11,5 +11,7 @@ internal sealed class PointConfiguration : IEntityTypeConfiguration<Point>
         b.ToTable("Points");
 
         b.Property(x => x.CreatedAt).HasColumnType("timestamptz");
+        
+        b.HasIndex(x => x.Code).IsUnique();
     }
 }

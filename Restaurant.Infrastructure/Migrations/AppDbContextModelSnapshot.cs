@@ -160,6 +160,46 @@ namespace Restaraunt.Infrastructure.Migrations
                     b.ToTable("DishModifierGroup", (string)null);
                 });
 
+            modelBuilder.Entity("Restaurant.Domain.IncomingUpdate", b =>
+                {
+                    b.Property<long>("IncomingUpdateId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("IncomingUpdateId"));
+
+                    b.Property<DateTime>("AppliedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<long?>("UpdateId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("IncomingUpdateId");
+
+                    b.HasIndex("UpdateId")
+                        .IsUnique()
+                        .HasFilter("\"UpdateId\" IS NOT NULL");
+
+                    b.ToTable("IncomingUpdate", (string)null);
+                });
+
             modelBuilder.Entity("Restaurant.Domain.Ingredient", b =>
                 {
                     b.Property<Guid>("IngredientId")
@@ -506,6 +546,50 @@ namespace Restaraunt.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Restaurant.Domain.OutboxEvent", b =>
+                {
+                    b.Property<Guid>("OutboxEventId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<DateTime?>("NextAttemptAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("OutboxEventId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("Status", "NextAttemptAt", "OccurredAt")
+                        .HasFilter("\"Status\" = 0");
+
+                    b.ToTable("OutboxEvent", (string)null);
+                });
+
             modelBuilder.Entity("Restaurant.Domain.Point", b =>
                 {
                     b.Property<Guid>("PointId")
@@ -520,6 +604,14 @@ namespace Restaraunt.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamptz");
 
+                    b.Property<string>("FleetSyncBaseUrl")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("GatewayWsUrl")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -533,12 +625,23 @@ namespace Restaraunt.Infrastructure.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<string>("PointToken")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("PushToken")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<string>("Timezone")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
                     b.HasKey("PointId");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
 
                     b.ToTable("Points", (string)null);
                 });
