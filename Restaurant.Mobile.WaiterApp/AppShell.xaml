@@ -5,7 +5,10 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:local="clr-namespace:Restaurant.Mobile.WaiterApp"
     xmlns:views="clr-namespace:Restaurant.Mobile.WaiterApp.Views"
-    Title="Restaurant.Mobile.WaiterApp">
+    Title="Restaurant.Mobile.WaiterApp"
+    Shell.TabBarBackgroundColor="White"
+       Shell.TabBarTitleColor="#2563EB"
+       Shell.TabBarUnselectedColor="#9CA3AF">
 
     <TabBar>
         <Tab Title="Меню" Icon="icon_menu.png">
@@ -18,6 +21,16 @@
             <ShellContent 
                 ContentTemplate="{DataTemplate views:CartPage}" 
                 Route="cart" />
+        </Tab>
+
+        <Tab Title="Подача" Icon="icon_cart.png">
+            <ShellContent x:Name="_serveTab"
+                      ContentTemplate="{DataTemplate views:ServePage}" />
+        </Tab>
+
+        <Tab Title="Заказы" Icon="icon_cart.png">
+            <ShellContent 
+                      ContentTemplate="{DataTemplate views:OrdersPage}" />
         </Tab>
     </TabBar>
 </Shell>

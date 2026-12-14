@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.WaiterApp.ViewModels"
+             xmlns:models="clr-namespace:Restaurant.Mobile.WaiterApp.Models"
+             x:Class="Restaurant.Mobile.WaiterApp.Views.ServePage"
+             x:DataType="vm:ServeViewModel"
+             Title="Подача"
+             BackgroundColor="#F9FAFB">
+
+    <Grid RowDefinitions="Auto,Auto,*">
+        <Grid Grid.Row="0" Padding="12,8" ColumnDefinitions="*,Auto" ColumnSpacing="10"
+              BackgroundColor="White">
+            <HorizontalStackLayout Grid.Column="0" Spacing="6" VerticalOptions="Center">
+                <Label Text="К подаче" FontSize="16" FontAttributes="Bold" TextColor="#111827" VerticalOptions="Center" />
+                <BoxView WidthRequest="8" HeightRequest="8" CornerRadius="4"
+                         Color="{Binding Board.ConnectionColor}" VerticalOptions="Center" />
+                <Label Text="{Binding Board.ConnectionText}" FontSize="12" TextColor="#6B7280" VerticalOptions="Center" />
+            </HorizontalStackLayout>
+            <Button Grid.Column="1" Text="Обновить" Command="{Binding RefreshCommand}"
+                    BackgroundColor="#F3F4F6" TextColor="#374151" FontSize="12"
+                    Padding="12,5" CornerRadius="6" />
+        </Grid>
+
+        <Border Grid.Row="1" Margin="12,6" Padding="10,6"
+                Stroke="#FECACA" StrokeThickness="1" StrokeShape="RoundRectangle 6"
+                BackgroundColor="#FEF2F2" IsVisible="{Binding Board.HasError}">
+            <Label Text="{Binding Board.ErrorMessage}" FontSize="12" TextColor="#B91C1C" />
+        </Border>
+
+        <CollectionView Grid.Row="2"
+                        ItemsSource="{Binding Board.ReadyItems}"
+                        SelectionMode="None"
+                        IsVisible="{Binding Board.HasReady}"
+                        Margin="0,4,0,8">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="models:ReadyToServeRow">
+                    <Border Margin="10,4" Padding="12,10"
+                            BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1"
+                            StrokeShape="RoundRectangle 8">
+                        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="5">
+
+                            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                <Label Grid.Column="0"
+                                       Text="{Binding OrderNumber, StringFormat='Заказ #{0}'}"
+                                       FontSize="14" FontAttributes="Bold" TextColor="#111827" VerticalOptions="Center" />
+                                <Label Grid.Column="1"
+                                       Text="{Binding TableDisplay}"
+                                       FontSize="12" TextColor="#6B7280" VerticalOptions="Center"
+                                       LineBreakMode="TailTruncation" />
+                                <Border Grid.Column="2" StrokeShape="RoundRectangle 5"
+                                        BackgroundColor="#F0FDF4" Padding="6,1"
+                                        IsVisible="{Binding IsWholeOrder}">
+                                    <Label Text="Весь заказ" FontSize="11" FontAttributes="Bold" TextColor="#16A34A" />
+                                </Border>
+                            </Grid>
+
+                            <HorizontalStackLayout Grid.Row="1" Spacing="6" IsVisible="{Binding HasDish}">
+                                <Label Text="{Binding MenuItemName}"
+                                       FontSize="15" FontAttributes="Bold" TextColor="#111827"
+                                       MaxLines="2" LineBreakMode="TailTruncation" />
+                                <Label Text="{Binding Qty, StringFormat='×{0}'}"
+                                       FontSize="13" TextColor="#6B7280" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                            <Label Grid.Row="1" Text="Все блюда готовы к подаче"
+                                   FontSize="13" TextColor="#16A34A"
+                                   IsVisible="{Binding IsWholeOrder}" />
+
+                            <HorizontalStackLayout Grid.Row="2" Spacing="6">
+                                <Border StrokeShape="RoundRectangle 5" BackgroundColor="#EEF2FF" Padding="6,1"
+                                        IsVisible="{Binding HasCourse}">
+                                    <Label Text="{Binding CourseText}" FontSize="11" TextColor="#4F46E5" />
+                                </Border>
+                                <Border StrokeShape="RoundRectangle 5" BackgroundColor="#F0FDF4" Padding="6,1"
+                                        IsVisible="{Binding HasSeat}">
+                                    <Label Text="{Binding SeatText}" FontSize="11" TextColor="#16A34A" />
+                                </Border>
+                            </HorizontalStackLayout>
+
+                            <Button Grid.Row="3" Text="Подано"
+                                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ServeViewModel}}, Path=MarkServedCommand}"
+                                    CommandParameter="{Binding .}"
+                                    IsEnabled="{Binding CanAct}"
+                                    BackgroundColor="#2563EB" TextColor="White"
+                                    FontSize="14" FontAttributes="Bold"
+                                    Padding="0,10" CornerRadius="8" />
+
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <VerticalStackLayout Grid.Row="2" VerticalOptions="Center" HorizontalOptions="Center" Spacing="6"
+                             IsVisible="False">
+            <VerticalStackLayout.Triggers>
+                <DataTrigger Binding="{Binding Board.HasReady}" Value="False" TargetType="VerticalStackLayout">
+                    <Setter Property="IsVisible" Value="True" />
+                </DataTrigger>
+            </VerticalStackLayout.Triggers>
+            <Label Text="Нет блюд к подаче" FontSize="18" FontAttributes="Bold" TextColor="#374151"
+                   HorizontalOptions="Center" />
+            <Label Text="Готовые блюда появятся здесь автоматически"
+                   TextColor="#6B7280" HorizontalOptions="Center" />
+        </VerticalStackLayout>
+
+        <ActivityIndicator Grid.RowSpan="3"
+                           IsRunning="{Binding Board.IsBusy}" IsVisible="{Binding Board.IsBusy}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Color="#2563EB" />
+
+    </Grid>
+</ContentPage>

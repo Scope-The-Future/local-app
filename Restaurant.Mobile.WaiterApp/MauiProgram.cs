@@ -61,16 +61,27 @@ namespace Restaurant.Mobile.WaiterApp
                 .ConfigureHttpClient(c => c.BaseAddress = new Uri(apiBaseUrl))
                 .AddStandardResilienceHandler();
 
+            var hubUrl = apiBaseUrl + "hubs/orders";
+            builder.Services.AddSingleton<IOrderHubService>(sp =>
+                new OrderHubService(hubUrl, sp.GetRequiredService<ILogger<OrderHubService>>()));
+            builder.Services.AddSingleton<IOrderBoardService, OrderBoardService>();
+
             builder.Services.AddSingleton<ICartService, CartService>();
             builder.Services.AddSingleton<INavigationStore, NavigationStore>();
             builder.Services.AddSingleton<IDialogService, DialogService>();
 
+            #region vm and pages
             builder.Services.AddTransient<MenuViewModel>();
             builder.Services.AddTransient<MenuPage>();
             builder.Services.AddTransient<DishDetailViewModel>();
             builder.Services.AddTransient<DishDetailPage>();
             builder.Services.AddTransient<CartViewModel>();
             builder.Services.AddTransient<CartPage>();
+            builder.Services.AddTransient<ServeViewModel>();
+            builder.Services.AddTransient<ServePage>();
+            builder.Services.AddTransient<OrdersViewModel>();
+            builder.Services.AddTransient<OrdersPage>();
+            #endregion
 
 #if DEBUG
             builder.Logging.AddDebug();

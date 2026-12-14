@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.WaiterApp.ViewModels"
+             xmlns:models="clr-namespace:Restaurant.Mobile.WaiterApp.Models"
+             x:Class="Restaurant.Mobile.WaiterApp.Views.OrdersPage"
+             x:DataType="vm:OrdersViewModel"
+             Title="Заказы"
+             BackgroundColor="#F9FAFB">
+    <Grid RowDefinitions="Auto,Auto,*">
+
+        <Grid Grid.Row="0" Padding="12,8" ColumnDefinitions="*,Auto" ColumnSpacing="10"
+              BackgroundColor="White">
+            <HorizontalStackLayout Grid.Column="0" Spacing="6" VerticalOptions="Center">
+                <Label Text="Активные заказы" FontSize="16" FontAttributes="Bold" TextColor="#111827" VerticalOptions="Center" />
+                <BoxView WidthRequest="8" HeightRequest="8" CornerRadius="4"
+                         Color="{Binding Board.ConnectionColor}" VerticalOptions="Center" />
+                <Label Text="{Binding Board.ConnectionText}" FontSize="12" TextColor="#6B7280" VerticalOptions="Center" />
+            </HorizontalStackLayout>
+            <Button Grid.Column="1" Text="Обновить" Command="{Binding RefreshCommand}"
+                    BackgroundColor="#F3F4F6" TextColor="#374151" FontSize="12"
+                    Padding="12,5" CornerRadius="6" />
+        </Grid>
+
+        <Border Grid.Row="1" Margin="12,6" Padding="10,6"
+                Stroke="#FECACA" StrokeThickness="1" StrokeShape="RoundRectangle 6"
+                BackgroundColor="#FEF2F2" IsVisible="{Binding Board.HasError}">
+            <Label Text="{Binding Board.ErrorMessage}" FontSize="12" TextColor="#B91C1C" />
+        </Border>
+
+        <CollectionView Grid.Row="2"
+                        ItemsSource="{Binding Board.ActiveOrders}"
+                        SelectionMode="None"
+                        IsVisible="{Binding Board.HasActive}"
+                        Margin="0,4,0,8">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="models:WaiterOrderRow">
+                    <Border Margin="10,4" Padding="12,10"
+                            BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1"
+                            StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="6">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                <Label Grid.Column="0"
+                                       Text="{Binding OrderNumber, StringFormat='Заказ #{0}'}"
+                                       FontSize="15" FontAttributes="Bold" TextColor="#111827" VerticalOptions="Center" />
+                                <Label Grid.Column="1"
+                                       Text="{Binding TableDisplay}"
+                                       FontSize="12" TextColor="#6B7280" VerticalOptions="Center"
+                                       LineBreakMode="TailTruncation" />
+                                <Label Grid.Column="2"
+                                       Text="{Binding SummaryText}"
+                                       FontSize="11" TextColor="#6B7280" VerticalOptions="Center" />
+                            </Grid>
+
+                            <Label Text="{Binding SourceDisplay}" FontSize="11" TextColor="#9CA3AF" />
+
+                            <Button Text="Показать позиции"
+                                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:OrdersViewModel}}, Path=ToggleExpandCommand}"
+                                    CommandParameter="{Binding .}"
+                                    BackgroundColor="#F3F4F6" TextColor="#374151"
+                                    FontSize="12" Padding="8,4" CornerRadius="6" HorizontalOptions="Start">
+                                <Button.Triggers>
+                                    <DataTrigger Binding="{Binding IsExpanded}" Value="True" TargetType="Button">
+                                        <Setter Property="Text" Value="Скрыть позиции" />
+                                    </DataTrigger>
+                                </Button.Triggers>
+                            </Button>
+
+                            <VerticalStackLayout Spacing="4" Margin="0,2,0,0"
+                                                 IsVisible="{Binding IsExpanded}"
+                                                 BindableLayout.ItemsSource="{Binding Items}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="models:WaiterItemRow">
+                                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8"
+                                              Padding="8,5"
+                                              BackgroundColor="#F9FAFB">
+                                            <Label Grid.Column="0"
+                                                   Text="{Binding MenuItemName}"
+                                                   FontSize="13" TextColor="#111827"
+                                                   MaxLines="1" LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                            <Label Grid.Column="1"
+                                                   Text="{Binding Qty, StringFormat='×{0}'}"
+                                                   FontSize="12" TextColor="#6B7280" VerticalOptions="Center" />
+                                            <Border Grid.Column="2"
+                                                    StrokeShape="RoundRectangle 4"
+                                                    BackgroundColor="{Binding StatusColor}"
+                                                    Padding="6,1" VerticalOptions="Center">
+                                                <Label Text="{Binding StatusText}" FontSize="10" FontAttributes="Bold" TextColor="White" />
+                                            </Border>
+                                        </Grid>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+
+                        </VerticalStackLayout>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <VerticalStackLayout Grid.Row="2" VerticalOptions="Center" HorizontalOptions="Center" Spacing="6"
+                             IsVisible="False">
+            <VerticalStackLayout.Triggers>
+                <DataTrigger Binding="{Binding Board.HasActive}" Value="False" TargetType="VerticalStackLayout">
+                    <Setter Property="IsVisible" Value="True" />
+                </DataTrigger>
+            </VerticalStackLayout.Triggers>
+            <Label Text="Нет активных заказов" FontSize="18" FontAttributes="Bold" TextColor="#374151"
+                   HorizontalOptions="Center" />
+            <Label Text="Новые заказы появятся здесь автоматически"
+                   TextColor="#6B7280" HorizontalOptions="Center" />
+        </VerticalStackLayout>
+
+        <ActivityIndicator Grid.RowSpan="3"
+                           IsRunning="{Binding Board.IsBusy}" IsVisible="{Binding Board.IsBusy}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Color="#2563EB" />
+
+    </Grid>
+</ContentPage>
