@@ -242,7 +242,7 @@ public sealed class OrderController : ControllerBase
             UpdatedAt = now,
             OperationId = req.OperationId,
         };
-        order.Items.Add(item);
+        _db.Add(item);
         RecomputeTotal(order);
 
         await _db.SaveChangesAsync(ct);

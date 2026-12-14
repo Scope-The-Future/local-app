@@ -6,4 +6,7 @@
     <Project Path="Restaurant.Mobile.WaiterApp/Restaurant.Mobile.WaiterApp.csproj" Id="d4ada7bd-b1de-4667-90d7-4d5ffc6a95a0" />
     <Project Path="Restaurant.Server/Restaurant.Server.csproj" Id="071ddc69-4b87-4f65-be4e-da1e46268ca3" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="Restaurant.Server.Tests/Restaurant.Server.Tests.csproj" Id="57b19be3-42a5-4d8a-8a07-e08376e00cb7" />
+  </Folder>
 </Solution>
