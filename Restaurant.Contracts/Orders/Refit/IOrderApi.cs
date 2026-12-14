@@ -40,4 +40,14 @@ public interface IOrderApi
     // POST /api/order-items/{itemId}/cancel
     [Post("/api/order-items/{itemId}/cancel")]
     Task<ApiResponse<OrderItemDto>> CancelItemAsync(Guid itemId, [Body] CancelRequest request, CancellationToken ct = default);
+
+    // POST /api/order-items/{itemId}/status — Accepted → InProgress → Ready → Served
+    [Post("/api/order-items/{itemId}/status")]
+    Task<ApiResponse<OrderItemDto>> SetItemStatusAsync(
+        Guid itemId, [Body] SetOrderItemStatusRequest request, CancellationToken ct = default);
+
+    // POST /api/orders/{orderId}/status — Accepted → Cooking → Ready → Served → Paid
+    [Post("/api/orders/{orderId}/status")]
+    Task<ApiResponse<OrderDto>> SetOrderStatusAsync(
+        Guid orderId, [Body] SetOrderStatusRequest request, CancellationToken ct = default);
 }

@@ -3,6 +3,7 @@ using Microsoft.OpenApi.Models;
 using Npgsql;
 using Restaurant.Infrastructure.Persistence;
 using Restaurant.Infrastructure.Persistence.Seed;
+using Restaurant.Server.Hubs;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,6 +13,12 @@ builder.Services.AddDbContext<AppDbContext>(opt =>
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IOrderHubNotifier, OrderHubNotifier>();
+
+builder.Services.AddCors(o => o.AddPolicy("HubClient", b =>
+    b.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
 
 builder.Services.AddSwaggerGen(c =>
 {
@@ -24,9 +31,11 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 
-//builder.Services.AddCors()
+
 
 var app = builder.Build();
+
+app.UseCors("HubClient");
 
 if (app.Environment.IsDevelopment())
 {
@@ -66,5 +75,6 @@ for (int attempt = 0; ; attempt++)
 }
 
 app.MapControllers();
+app.MapHub<OrderHub>("/hubs/orders");
 
 app.Run();
