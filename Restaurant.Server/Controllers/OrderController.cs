@@ -295,6 +295,7 @@ public sealed class OrderController : ControllerBase
         if (item.Status is OrderItemStatus.Served) return Conflict("Served item cannot be cancelled.");
         if (item.Status is OrderItemStatus.Cancelled) return Conflict("Item already cancelled.");
 
+        var oldStatus = item.Status;
         var now = DateTime.UtcNow;
         item.Status = OrderItemStatus.Cancelled;
         item.CancelledAt = now;
@@ -306,6 +307,11 @@ public sealed class OrderController : ControllerBase
         if (order is not null) RecomputeTotal(order);
 
         await _db.SaveChangesAsync(ct);
+
+        // Пушим OrderItemStatusChanged(Cancelled), чтобы все дисплеи убрали карточку
+        // (без этого отмена видна только на инициировавшем её дисплее).
+        await _notifier.NotifyItemStatusChangedAsync(item.OrderId, itemId, oldStatus, OrderItemStatus.Cancelled, now);
+
         return Ok(await LoadItemAsync(itemId, ct));
     }
 
@@ -364,7 +370,6 @@ public sealed class OrderController : ControllerBase
         return Ok(await LoadItemAsync(itemId, ct));
     }
 
-    // === НОВОЕ: POST /api/orders/{orderId}/status — смена статуса заказа. ===
     // New → Accepted → Cooking → Ready → Served → Paid (Paid проставляет ClosedAt).
     // Назад/скачок → 409. После SaveChanges пушит OrderStatusChanged через хаб.
     [HttpPost("orders/{orderId}/status")]

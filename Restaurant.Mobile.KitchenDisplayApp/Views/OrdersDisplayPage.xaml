@@ -1,0 +1,225 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Restaurant.Mobile.KitchenDisplayApp"
+             x:Class="Restaurant.Mobile.KitchenDisplayApp.Views.OrdersDisplayPage"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.KitchenDisplayApp.ViewModels"
+             xmlns:models="clr-namespace:Restaurant.Mobile.KitchenDisplayApp.Models"
+             x:DataType="vm:OrdersDisplayViewModel"
+             BackgroundColor="{StaticResource PageBg}"
+             Title="Кухонный дисплей">
+    <ContentPage.Resources>
+        <Style x:Key="FilterPill" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="Transparent" />
+            <Setter Property="TextColor" Value="{StaticResource Muted}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="Padding" Value="12,5" />
+            <Setter Property="BorderColor" Value="{StaticResource Line}" />
+            <Setter Property="BorderWidth" Value="1" />
+            <Style.Triggers>
+                <DataTrigger TargetType="Button" Binding="{Binding SelectedStation}" Value="all">
+                    <Setter Property="BackgroundColor" Value="{StaticResource Ink}" />
+                    <Setter Property="TextColor" Value="{StaticResource PageBg}" />
+                    <Setter Property="BorderColor" Value="{StaticResource Ink}" />
+                    <Setter Property="FontAttributes" Value="Bold" />
+                </DataTrigger>
+                <DataTrigger TargetType="Button" Binding="{Binding SelectedStation}" Value="kitchen">
+                    <Setter Property="BackgroundColor" Value="{StaticResource Ink}" />
+                    <Setter Property="TextColor" Value="{StaticResource PageBg}" />
+                    <Setter Property="BorderColor" Value="{StaticResource Ink}" />
+                    <Setter Property="FontAttributes" Value="Bold" />
+                </DataTrigger>
+                <DataTrigger TargetType="Button" Binding="{Binding SelectedStation}" Value="bar">
+                    <Setter Property="BackgroundColor" Value="{StaticResource Ink}" />
+                    <Setter Property="TextColor" Value="{StaticResource PageBg}" />
+                    <Setter Property="BorderColor" Value="{StaticResource Ink}" />
+                    <Setter Property="FontAttributes" Value="Bold" />
+                </DataTrigger>
+                <DataTrigger TargetType="Button" Binding="{Binding SelectedStation}" Value="pastry">
+                    <Setter Property="BackgroundColor" Value="{StaticResource Ink}" />
+                    <Setter Property="TextColor" Value="{StaticResource PageBg}" />
+                    <Setter Property="BorderColor" Value="{StaticResource Ink}" />
+                    <Setter Property="FontAttributes" Value="Bold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SecondaryButton" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="Transparent" />
+            <Setter Property="TextColor" Value="{StaticResource Muted}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="BorderColor" Value="{StaticResource Line}" />
+            <Setter Property="BorderWidth" Value="1" />
+            <Setter Property="LineBreakMode" Value="TailTruncation" />
+        </Style>
+
+        <DataTemplate x:Key="TicketCard" x:DataType="models:KitchenTicket">
+            <Border Margin="0,0,0,5" Padding="8,6"
+              StrokeShape="RoundRectangle 8" Stroke="{StaticResource Line}" StrokeThickness="1"
+              BackgroundColor="{StaticResource CardBg}">
+                <Border.Triggers>
+                    <DataTrigger TargetType="Border" Binding="{Binding IsWarn}" Value="True">
+                        <Setter Property="Stroke" Value="{StaticResource Warn}" />
+                        <Setter Property="StrokeThickness" Value="2" />
+                    </DataTrigger>
+                </Border.Triggers>
+
+                <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="3">
+
+                    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                        <Label Grid.Column="0" Text="{Binding OrderNumber, StringFormat='#{0}'}"
+                   FontSize="12" FontAttributes="Bold" TextColor="{StaticResource Ink}" VerticalOptions="Center" />
+                        <Label Grid.Column="1" Text="{Binding TableDisplay}"
+                   FontSize="10" TextColor="{StaticResource Muted}" VerticalOptions="Center"
+                   LineBreakMode="TailTruncation" />
+                        <Border Grid.Column="2" StrokeShape="RoundRectangle 6"
+                    BackgroundColor="{Binding StationColor}" Padding="6,1">
+                            <Label Text="{Binding StationLabel}" FontSize="9" FontAttributes="Bold" TextColor="#0F1115" />
+                        </Border>
+                    </Grid>
+
+                    <Label Grid.Row="1" Text="{Binding MenuItemName}"
+                 FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Ink}"
+                 MaxLines="2" LineBreakMode="TailTruncation" />
+
+                    <VerticalStackLayout Grid.Row="2" Spacing="3">
+                        <HorizontalStackLayout Spacing="5">
+                            <Border StrokeShape="RoundRectangle 4" BackgroundColor="#2A3140" Padding="5,1">
+                                <Label Text="{Binding Qty, StringFormat='×{0}'}" FontSize="10" FontAttributes="Bold" TextColor="{StaticResource Ink}" />
+                            </Border>
+                            <Border StrokeShape="RoundRectangle 4" BackgroundColor="#312236" Padding="5,1" IsVisible="{Binding HasCourse}">
+                                <Label Text="{Binding CourseText}" FontSize="10" TextColor="#C4B5FD" />
+                            </Border>
+                            <Border StrokeShape="RoundRectangle 4" BackgroundColor="#10251C" Padding="5,1" IsVisible="{Binding HasSeat}">
+                                <Label Text="{Binding SeatText}" FontSize="10" TextColor="#6EE7B7" />
+                            </Border>
+                        </HorizontalStackLayout>
+                        <Border StrokeShape="RoundRectangle 5" BackgroundColor="#3A2A0A" Padding="5,2" IsVisible="{Binding HasNotes}">
+                            <Label Text="{Binding Notes}" FontSize="10" TextColor="#FCD34D" LineBreakMode="WordWrap" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,2,0,0">
+                        <Label Grid.Column="0" Text="{Binding AgeText}"
+                   FontSize="12" FontAttributes="Bold" TextColor="{StaticResource Muted}" VerticalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsWarn}" Value="True">
+                                    <Setter Property="TextColor" Value="{StaticResource Warn}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                        <Button Grid.Column="1" Text="{Binding ActionText}"
+                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:OrdersDisplayViewModel}}, Path=AdvanceCommand}"
+                    CommandParameter="{Binding .}"
+                    IsEnabled="{Binding CanAct}"
+                    BackgroundColor="{Binding ActionColor}" TextColor="{Binding ActionTextColor}"
+                    FontSize="11" FontAttributes="Bold" Padding="10,5" CornerRadius="6"
+                    BorderColor="{StaticResource Line}" BorderWidth="1" />
+                    </Grid>
+
+                    <Grid Grid.Row="4" ColumnDefinitions="*,*" ColumnSpacing="6" Margin="0,2,0,0">
+                        <Button Grid.Column="0" Text="Отказать" Style="{StaticResource SecondaryButton}"
+                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:OrdersDisplayViewModel}}, Path=RefuseCommand}"
+                    CommandParameter="{Binding .}" IsEnabled="{Binding CanAct}" />
+                        <Button Grid.Column="1" Text="Закрыть заказ" Style="{StaticResource SecondaryButton}"
+                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:OrdersDisplayViewModel}}, Path=CloseOrderCommand}"
+                    CommandParameter="{Binding OrderId}" IsEnabled="{Binding CanAct}" />
+                    </Grid>
+
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </ContentPage.Resources>
+
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="0">
+
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Padding="10,6" ColumnSpacing="10"
+          BackgroundColor="{StaticResource PanelBg}">
+            <HorizontalStackLayout Grid.Column="0" Spacing="6" VerticalOptions="Center">
+                <Label Text="Кухонный дисплей" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Ink}" VerticalOptions="Center" />
+                <HorizontalStackLayout Spacing="5" VerticalOptions="Center" Margin="4,0,0,0">
+                    <BoxView Color="{Binding ConnectionColor}" WidthRequest="8" HeightRequest="8" CornerRadius="4" VerticalOptions="Center" />
+                    <Label Text="{Binding ConnectionText}" FontSize="10" TextColor="{StaticResource Muted}" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+            </HorizontalStackLayout>
+
+            <ScrollView Grid.Column="1" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                    <Button Text="Все"       Command="{Binding SelectStationCommand}" CommandParameter="all"    Style="{StaticResource FilterPill}" />
+                    <Button Text="Кухня"     Command="{Binding SelectStationCommand}" CommandParameter="kitchen" Style="{StaticResource FilterPill}" />
+                    <Button Text="Бар"       Command="{Binding SelectStationCommand}" CommandParameter="bar"     Style="{StaticResource FilterPill}" />
+                    <Button Text="Кондитер." Command="{Binding SelectStationCommand}" CommandParameter="pastry"  Style="{StaticResource FilterPill}" />
+                </HorizontalStackLayout>
+            </ScrollView>
+
+            <Button Grid.Column="2" Text="Обновить" Command="{Binding LoadCommand}"
+              FontSize="12" Padding="12,5" CornerRadius="6"
+              BackgroundColor="{StaticResource CardBg}" TextColor="{StaticResource Ink}"
+              BorderColor="{StaticResource Line}" BorderWidth="1" />
+        </Grid>
+        
+        <Border Grid.Row="1" Margin="10,6" Padding="8,5"
+            StrokeShape="RoundRectangle 6" Stroke="{StaticResource Danger}" StrokeThickness="1"
+            BackgroundColor="#2A1418" IsVisible="{Binding HasError}">
+            <Label Text="{Binding ErrorMessage}" TextColor="#FCA5A5" FontSize="11" />
+        </Border>
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="8" Padding="8">
+
+            <Border Grid.Column="0" BindingContext="{Binding Queued}"
+              StrokeShape="RoundRectangle 10" Stroke="{StaticResource Line}" StrokeThickness="1"
+              BackgroundColor="{StaticResource PanelBg}" Padding="0">
+                <Grid RowDefinitions="3,Auto,*">
+                    <BoxView Grid.Row="0" Color="{Binding Accent}" />
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Padding="8,5" ColumnSpacing="8">
+                        <Label Grid.Column="0" Text="{Binding Title}" FontSize="13" FontAttributes="Bold" TextColor="{StaticResource Ink}" VerticalOptions="Center" LineBreakMode="TailTruncation" />
+                        <Border Grid.Column="1" StrokeShape="RoundRectangle 9" BackgroundColor="{StaticResource CardBg}" Padding="7,1">
+                            <Label Text="{Binding Count}" FontSize="11" FontAttributes="Bold" TextColor="{StaticResource Muted}" VerticalOptions="Center" />
+                        </Border>
+                    </Grid>
+                    <CollectionView Grid.Row="2" ItemsSource="{Binding Tickets}" SelectionMode="None" Margin="4,0,4,5"
+                          ItemTemplate="{StaticResource TicketCard}" />
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="1" BindingContext="{Binding Cooking}"
+              StrokeShape="RoundRectangle 10" Stroke="{StaticResource Line}" StrokeThickness="1"
+              BackgroundColor="{StaticResource PanelBg}" Padding="0">
+                <Grid RowDefinitions="3,Auto,*">
+                    <BoxView Grid.Row="0" Color="{Binding Accent}" />
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Padding="8,5" ColumnSpacing="8">
+                        <Label Grid.Column="0" Text="{Binding Title}" FontSize="13" FontAttributes="Bold" TextColor="{StaticResource Ink}" VerticalOptions="Center" LineBreakMode="TailTruncation" />
+                        <Border Grid.Column="1" StrokeShape="RoundRectangle 9" BackgroundColor="{StaticResource CardBg}" Padding="7,1">
+                            <Label Text="{Binding Count}" FontSize="11" FontAttributes="Bold" TextColor="{StaticResource Muted}" VerticalOptions="Center" />
+                        </Border>
+                    </Grid>
+                    <CollectionView Grid.Row="2" ItemsSource="{Binding Tickets}" SelectionMode="None" Margin="4,0,4,5"
+                          ItemTemplate="{StaticResource TicketCard}" />
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="2" BindingContext="{Binding Ready}"
+              StrokeShape="RoundRectangle 10" Stroke="{StaticResource Line}" StrokeThickness="1"
+              BackgroundColor="{StaticResource PanelBg}" Padding="0">
+                <Grid RowDefinitions="3,Auto,*">
+                    <BoxView Grid.Row="0" Color="{Binding Accent}" />
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Padding="8,5" ColumnSpacing="8">
+                        <Label Grid.Column="0" Text="{Binding Title}" FontSize="13" FontAttributes="Bold" TextColor="{StaticResource Ink}" VerticalOptions="Center" LineBreakMode="TailTruncation" />
+                        <Border Grid.Column="1" StrokeShape="RoundRectangle 9" BackgroundColor="{StaticResource CardBg}" Padding="7,1">
+                            <Label Text="{Binding Count}" FontSize="11" FontAttributes="Bold" TextColor="{StaticResource Muted}" VerticalOptions="Center" />
+                        </Border>
+                    </Grid>
+                    <CollectionView Grid.Row="2" ItemsSource="{Binding Tickets}" SelectionMode="None" Margin="4,0,4,5"
+                          ItemTemplate="{StaticResource TicketCard}" />
+                </Grid>
+            </Border>
+
+        </Grid>
+
+        <ActivityIndicator Grid.RowSpan="3" IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                       HorizontalOptions="Center" VerticalOptions="Center" Color="{StaticResource Primary}" />
+
+    </Grid>
+</ContentPage>
