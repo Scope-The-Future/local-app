@@ -33,12 +33,12 @@ public partial class App : Application
     {
         try
         {
-//#if ANDROID
-//            var wifi = (Android.Net.Wifi.WifiManager)Android.App.Application.Context
-//                .GetSystemService(Android.Content.Context.WifiService)!;
-//            using var mlock = wifi.CreateMulticastLock("mdns")!;
-//            mlock.Acquire();
-//#endif
+            //#if ANDROID
+            //            var wifi = (Android.Net.Wifi.WifiManager)Android.App.Application.Context
+            //                .GetSystemService(Android.Content.Context.WifiService)!;
+            //            using var mlock = wifi.CreateMulticastLock("mdns")!;
+            //            mlock.Acquire();
+            //#endif
             await _discovery.EnsureDiscoveredAsync();
             window.Page = new AppShell();
         }

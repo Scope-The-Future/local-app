@@ -72,7 +72,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="appsettings.json" LogicalName="appsettings.json" />
-    <EmbeddedResource Include="appsettings.Development.json" LogicalName="appsettings.Development.json" />
+    <!--<EmbeddedResource Include="appsettings.Development.json" LogicalName="appsettings.Development.json" />-->
   </ItemGroup>
   
 	<ItemGroup>

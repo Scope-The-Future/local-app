@@ -1,6 +1,7 @@
 ﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Refit;
+using Restaurant.Client.Discovery;
 using Restaurant.Contracts.Orders.Refit;
 using Restaurant.Mobile.KitchenDisplayApp.Services;
 using Restaurant.Mobile.KitchenDisplayApp.ViewModels;
@@ -23,25 +24,28 @@ namespace Restaurant.Mobile.KitchenDisplayApp
                     fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
                 });
 
-            #region config (EmbeddedResource appsettings.json — как в WaiterApp)
-            var assembly = typeof(MauiProgram).Assembly;
-            using (var stream = assembly.GetManifestResourceStream("appsettings.json"))
-            {
-                if (stream != null)
-                    builder.Configuration.AddJsonStream(stream);
-            }
-#if DEBUG
-            using (var stream = assembly.GetManifestResourceStream("appsettings.Development.json"))
-            {
-                if (stream != null)
-                    builder.Configuration.AddJsonStream(stream);
-            }
-#endif
-            #endregion
+            //            #region config (EmbeddedResource appsettings.json — как в WaiterApp)
+            //            var assembly = typeof(MauiProgram).Assembly;
+            //            using (var stream = assembly.GetManifestResourceStream("appsettings.json"))
+            //            {
+            //                if (stream != null)
+            //                    builder.Configuration.AddJsonStream(stream);
+            //            }
+            //#if DEBUG
+            //            using (var stream = assembly.GetManifestResourceStream("appsettings.Development.json"))
+            //            {
+            //                if (stream != null)
+            //                    builder.Configuration.AddJsonStream(stream);
+            //            }
+            //#endif
+            //            #endregion
 
-            string apiBaseUrl = builder.Configuration.GetValue<string>("ApiSettings:BaseUrl")
-                                ?? "http://localhost:5000/";
-            string hubPath = "/hubs/orders";
+            //            string apiBaseUrl = builder.Configuration.GetValue<string>("ApiSettings:BaseUrl")
+            //                                ?? "http://localhost:5000/";
+            //            string hubPath = "/hubs/orders";
+
+            builder.Services.AddSingleton<IClientSettingsService, MauiSettingsService>();
+            builder.Services.AddSingleton<IServerDiscoveryService, ServerDiscoveryService>();
 
             var jsonOptions = new JsonSerializerOptions
             {
@@ -52,14 +56,25 @@ namespace Restaurant.Mobile.KitchenDisplayApp
 
             builder.Services
                 .AddRefitClient<IOrderApi>(refitSettings)
-                .ConfigureHttpClient(c => c.BaseAddress = new Uri(apiBaseUrl))
+                .ConfigureHttpClient((sp, client) =>
+                {
+                    var discovery = sp.GetRequiredService<IServerDiscoveryService>();
+                    client.BaseAddress = new Uri(discovery.GetBaseUrl());
+                })
                 .AddStandardResilienceHandler();
 
-            var hubUri = new Uri(new Uri(apiBaseUrl), hubPath.TrimStart('/'));
-            builder.Services.AddSingleton<IOrdersStore, ApiOrdersStore>();
             builder.Services.AddSingleton<IKitchenHubService>(sp =>
-                new KitchenHubService(hubUri.ToString(), sp.GetRequiredService<ILogger<KitchenHubService>>()));
+            {
+                var discovery = sp.GetRequiredService<IServerDiscoveryService>();
+                var baseUrl = discovery.GetBaseUrl();
 
+                var cleanBaseUrl = baseUrl.TrimEnd('/');
+                var hubUrl = $"{cleanBaseUrl}/hubs/orders";
+
+                return new KitchenHubService(hubUrl, sp.GetRequiredService<ILogger<KitchenHubService>>());
+            });
+
+            builder.Services.AddSingleton<IOrdersStore, ApiOrdersStore>();
             builder.Services.AddSingleton<OrdersDisplayViewModel>();
             builder.Services.AddSingleton<OrdersDisplayPage>();
 
