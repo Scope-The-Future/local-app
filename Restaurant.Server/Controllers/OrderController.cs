@@ -4,6 +4,7 @@ using Restaurant.Contracts.Orders.DTO;
 using Restaurant.Domain;
 using Restaurant.Infrastructure.Persistence;
 using Restaurant.Infrastructure.Persistence.Helpers;
+using Restaurant.Server.Hubs;
 
 namespace Restaurant.Server.Controllers;
 
@@ -12,8 +13,13 @@ namespace Restaurant.Server.Controllers;
 public sealed class OrderController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly IOrderHubNotifier _notifier;
 
-    public OrderController(AppDbContext db) => _db = db;
+    public OrderController(AppDbContext db, IOrderHubNotifier notifier)
+    {
+        _db = db;
+        _notifier = notifier;
+    }
 
     // POST /api/orders
     [HttpPost("orders")]
@@ -114,7 +120,11 @@ public sealed class OrderController : ControllerBase
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
+        // Создание заказа — отдельное событие (не OrderStatusChanged): клиенты создают заказы,
+        // а не меняют статусы. Пушим полный заказ — дисплей добавит карточку без доп. GET.
+        // Идемпотентный повтор (existingId выше) сюда не доходит => нотификации не дублируется.
         var dto = await LoadFullAsync(order.OrderId, ct);
+        await _notifier.NotifyOrderCreatedAsync(order.OrderId, dto!, now);
         return CreatedAtAction(nameof(GetById), new { orderId = order.OrderId }, dto);
     }
 
@@ -175,11 +185,17 @@ public sealed class OrderController : ControllerBase
         RecomputeTotal(order);
 
         await _db.SaveChangesAsync(ct);
-        return Ok(await LoadFullAsync(orderId, ct));
+
+        // Отмена — отдельное событие (не OrderStatusChanged): терминальное действие со своим эндпоинтом,
+        // Reason и семантикой «снять/пометить карточку». Пушим полный отменённый заказ.
+        var dto = await LoadFullAsync(orderId, ct);
+        await _notifier.NotifyOrderCancelledAsync(order.OrderId, dto!, req.Reason, now);
+        return Ok(dto);
     }
 
     // POST /api/orders/{orderId}/items — добавить позицию в отправленный заказ.
-    // item-level OperationId (идемпотентность дополнения): повтор того же ключа => вернуть существующую
+    // item-level OperationId (идемпотентность дополнения): повтор того же ключа => вернуть существующую.
+    // После SaveChanges пушит OrderItemsAdded через хаб — клиенты (дисплей) сразу видят новую позицию.
     [HttpPost("orders/{orderId}/items")]
     public async Task<ActionResult<OrderItemDto>> AddItem(
         Guid orderId, [FromBody] AddOrderItemRequest req, CancellationToken ct)
@@ -195,7 +211,7 @@ public sealed class OrderController : ControllerBase
         if (order.Status is OrderStatus.Cancelled or OrderStatus.Paid)
             return Conflict("Cannot add items to a cancelled or paid order.");
 
-        // Идемпотентность: повтор OperationId => вернуть уже добавленную позицию (200).
+        // Идемпотентность: повтор OperationId => вернуть уже добавленную позицию (200), без нотификации.
         var existing = order.Items.FirstOrDefault(i => i.OperationId == req.OperationId);
         if (existing is not null)
             return Ok(await LoadItemAsync(existing.OrderItemId, ct));
@@ -226,12 +242,17 @@ public sealed class OrderController : ControllerBase
             UpdatedAt = now,
             OperationId = req.OperationId,
         };
-        order.Items.Add(item);
+        _db.Add(item);
         RecomputeTotal(order);
 
         await _db.SaveChangesAsync(ct);
-        return CreatedAtAction(nameof(GetItemById), new { itemId = item.OrderItemId },
-            await LoadItemAsync(item.OrderItemId, ct));
+
+        // Нотификация: позиция добавлена и сумма пересчитана — пушим всем клиентам хаба.
+        var addedDto = await LoadItemAsync(item.OrderItemId, ct);
+        await _notifier.NotifyOrderItemsAddedAsync(
+            order.OrderId, new[] { addedDto! }, order.TotalAmount, now);
+
+        return CreatedAtAction(nameof(GetItemById), new { itemId = item.OrderItemId }, addedDto);
     }
 
     // PATCH /api/order-items/{itemId} — правка qty/course/seat/notes (null = «не менять»)
@@ -274,6 +295,7 @@ public sealed class OrderController : ControllerBase
         if (item.Status is OrderItemStatus.Served) return Conflict("Served item cannot be cancelled.");
         if (item.Status is OrderItemStatus.Cancelled) return Conflict("Item already cancelled.");
 
+        var oldStatus = item.Status;
         var now = DateTime.UtcNow;
         item.Status = OrderItemStatus.Cancelled;
         item.CancelledAt = now;
@@ -285,6 +307,11 @@ public sealed class OrderController : ControllerBase
         if (order is not null) RecomputeTotal(order);
 
         await _db.SaveChangesAsync(ct);
+
+        // Пушим OrderItemStatusChanged(Cancelled), чтобы все дисплеи убрали карточку
+        // (без этого отмена видна только на инициировавшем её дисплее).
+        await _notifier.NotifyItemStatusChangedAsync(item.OrderId, itemId, oldStatus, OrderItemStatus.Cancelled, now);
+
         return Ok(await LoadItemAsync(itemId, ct));
     }
 
@@ -294,6 +321,97 @@ public sealed class OrderController : ControllerBase
     {
         var dto = await LoadItemAsync(itemId, ct);
         return dto is null ? NotFound() : Ok(dto);
+    }
+
+    // === НОВОЕ: POST /api/order-items/{itemId}/status — смена статуса позиции (дисплей кухни). ===
+    // Accepted → InProgress (AcceptedAt), InProgress → Ready (ReadyAt), Ready → Served (ServedAt).
+    // Назад/скачок → 409. Cancelled — через /cancel. После SaveChanges пушит OrderItemStatusChanged
+    // через хаб (await => нотификация гарантированно уходит до ответа на запрос).
+    [HttpPost("order-items/{itemId}/status")]
+    public async Task<ActionResult<OrderItemDto>> SetItemStatus(
+        Guid itemId, [FromBody] SetOrderItemStatusRequest req, CancellationToken ct)
+    {
+        if (req.OperationId == Guid.Empty)
+            return BadRequest("OperationId must not be empty when provided.");
+
+        var item = await _db.OrderItems.FirstOrDefaultAsync(i => i.OrderItemId == itemId, ct);
+        if (item is null) return NotFound("Order item not found.");
+        if (item.Status is OrderItemStatus.Cancelled)
+            return Conflict("Cancelled item status cannot be changed.");
+
+        // Идемпотентность: уже в запрошенном статусе => вернуть текущее (200), без нотификации.
+        if (item.Status == req.Status)
+            return Ok(await LoadItemAsync(itemId, ct));
+
+        // Только вперёд по жизненному циклу.
+        var allowed = (item.Status, req.Status) switch
+        {
+            (OrderItemStatus.Accepted, OrderItemStatus.InProgress) => true,
+            (OrderItemStatus.InProgress, OrderItemStatus.Ready) => true,
+            (OrderItemStatus.Ready, OrderItemStatus.Served) => true,
+            _ => false,
+        };
+        if (!allowed)
+            return Conflict($"Transition {item.Status} → {req.Status} is not allowed.");
+
+        var oldStatus = item.Status;
+        var now = DateTime.UtcNow;
+        item.Status = req.Status;
+        item.UpdatedAt = now;
+        if (req.Status == OrderItemStatus.InProgress) item.AcceptedAt ??= now;
+        if (req.Status == OrderItemStatus.Ready) item.ReadyAt ??= now;
+        if (req.Status == OrderItemStatus.Served) item.ServedAt ??= now;
+
+        await _db.SaveChangesAsync(ct);
+
+        // Один запрос → статус сохранён И нотификация отправлена (await = гарантия отправки до ответа).
+        await _notifier.NotifyItemStatusChangedAsync(item.OrderId, itemId, oldStatus, req.Status, now);
+
+        return Ok(await LoadItemAsync(itemId, ct));
+    }
+
+    // New → Accepted → Cooking → Ready → Served → Paid (Paid проставляет ClosedAt).
+    // Назад/скачок → 409. После SaveChanges пушит OrderStatusChanged через хаб.
+    [HttpPost("orders/{orderId}/status")]
+    public async Task<ActionResult<OrderDto>> SetOrderStatus(
+        Guid orderId, [FromBody] SetOrderStatusRequest req, CancellationToken ct)
+    {
+        if (req.OperationId == Guid.Empty)
+            return BadRequest("OperationId must not be empty when provided.");
+
+        var order = await _db.Orders.Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.OrderId == orderId, ct);
+        if (order is null) return NotFound("Order not found.");
+        if (order.Status is OrderStatus.Cancelled)
+            return Conflict("Cancelled order status cannot be changed.");
+
+        // Идемпотентность: уже в запрошенном статусе => вернуть текущее (200), без нотификации.
+        if (order.Status == req.Status)
+            return Ok(await LoadFullAsync(orderId, ct));
+
+        var allowed = (order.Status, req.Status) switch
+        {
+            (OrderStatus.New, OrderStatus.Accepted) => true,
+            (OrderStatus.Accepted, OrderStatus.Cooking) => true,
+            (OrderStatus.Cooking, OrderStatus.Ready) => true,
+            (OrderStatus.Ready, OrderStatus.Served) => true,
+            (OrderStatus.Served, OrderStatus.Paid) => true,
+            _ => false,
+        };
+        if (!allowed)
+            return Conflict($"Transition {order.Status} → {req.Status} is not allowed.");
+
+        var oldStatus = order.Status;
+        var now = DateTime.UtcNow;
+        order.Status = req.Status;
+        if (req.Status is OrderStatus.Paid)
+            order.ClosedAt = now;
+
+        await _db.SaveChangesAsync(ct);
+
+        await _notifier.NotifyOrderStatusChangedAsync(orderId, oldStatus, req.Status, now);
+
+        return Ok(await LoadFullAsync(orderId, ct));
     }
 
     private async Task<Dictionary<Guid, DishSnapshot>> ResolveDishesAsync(

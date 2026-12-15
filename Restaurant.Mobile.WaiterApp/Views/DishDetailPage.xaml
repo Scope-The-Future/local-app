@@ -4,23 +4,27 @@
              x:Class="Restaurant.Mobile.WaiterApp.Views.DishDetailPage"
              xmlns:vm="clr-namespace:Restaurant.Mobile.WaiterApp.ViewModels"
              x:DataType="vm:DishDetailViewModel"
-             Title="{Binding Title}">
+             Title="{Binding Title}"
+             BackgroundColor="#F9FAFB">
 
     <ScrollView>
         <VerticalStackLayout Padding="20" Spacing="18">
 
+            <!-- Заголовок блюда -->
             <VerticalStackLayout Spacing="4">
                 <Label Text="{Binding Title}"
-                       FontSize="24" FontAttributes="Bold" />
+                       FontSize="24" FontAttributes="Bold" TextColor="#111827" />
                 <Label Text="{Binding StopListNote}"
-                       TextColor="OrangeRed" FontSize="14"
+                       TextColor="#DC2626" FontSize="14" FontAttributes="Bold"
                        IsVisible="{Binding IsNotAvailable}" />
             </VerticalStackLayout>
 
+            <!-- Карточка с информацией о блюде -->
             <Border Padding="14" 
-                Stroke="#E5E7EB" 
-                StrokeThickness="1" 
-                StrokeShape="RoundRectangle 10">
+                    BackgroundColor="#F9FAFB"
+                    Stroke="#D1D5DB" 
+                    StrokeThickness="1" 
+                    StrokeShape="RoundRectangle 10">
                 <VerticalStackLayout Spacing="0"
                                      BindableLayout.ItemsSource="{Binding InfoRows}">
                     <BindableLayout.ItemTemplate>
@@ -28,19 +32,20 @@
                             <Grid ColumnDefinitions="140,*" Padding="0,3">
                                 <Label Grid.Column="0"
                                        Text="{Binding Label}"
-                                       TextColor="Gray" FontSize="13" />
+                                       TextColor="#6B7280" FontSize="13" />
                                 <Label Grid.Column="1"
                                        Text="{Binding Value}"
-                                       FontSize="13" />
+                                       TextColor="#111827" FontSize="13" />
                             </Grid>
                         </DataTemplate>
                     </BindableLayout.ItemTemplate>
                 </VerticalStackLayout>
             </Border>
 
+            <!-- Убираемые компоненты -->
             <VerticalStackLayout Spacing="6" IsVisible="{Binding HasRemovable}">
                 <Label Text="Убрать из блюда"
-                       FontAttributes="Bold" FontSize="16" />
+                       FontAttributes="Bold" FontSize="16" TextColor="#111827" />
                 <VerticalStackLayout Spacing="2"
                                      BindableLayout.ItemsSource="{Binding RemovableComponents}">
                     <BindableLayout.ItemTemplate>
@@ -48,6 +53,7 @@
                             <HorizontalStackLayout Spacing="8">
                                 <CheckBox IsChecked="{Binding IsRemoved, Mode=TwoWay}" />
                                 <Label Text="{Binding Name}"
+                                       TextColor="#111827"
                                        VerticalOptions="Center" FontSize="14" />
                             </HorizontalStackLayout>
                         </DataTemplate>
@@ -55,9 +61,10 @@
                 </VerticalStackLayout>
             </VerticalStackLayout>
 
+            <!-- Модификаторы -->
             <VerticalStackLayout Spacing="12" IsVisible="{Binding HasModifiers}">
                 <Label Text="Дополнительно"
-                       FontAttributes="Bold" FontSize="16" />
+                       FontAttributes="Bold" FontSize="16" TextColor="#111827" />
                 <VerticalStackLayout Spacing="14"
                                      BindableLayout.ItemsSource="{Binding ModifierGroups}">
                     <BindableLayout.ItemTemplate>
@@ -65,9 +72,9 @@
                             <VerticalStackLayout Spacing="4">
                                 <HorizontalStackLayout Spacing="6">
                                     <Label Text="{Binding Name}"
-                                           FontAttributes="Bold" FontSize="14" />
+                                           FontAttributes="Bold" FontSize="14" TextColor="#111827" />
                                     <Label Text="{Binding Constraints}"
-                                           TextColor="Gray" FontSize="12"
+                                           TextColor="#6B7280" FontSize="12"
                                            VerticalOptions="Center" />
                                 </HorizontalStackLayout>
                                 <VerticalStackLayout Spacing="2"
@@ -80,10 +87,11 @@
                                                           VerticalOptions="Center" />
                                                 <Label Grid.Column="1"
                                                        Text="{Binding Name}"
+                                                       TextColor="#111827"
                                                        VerticalOptions="Center" FontSize="14" />
                                                 <Label Grid.Column="2"
                                                        Text="{Binding PriceDeltaDisplay}"
-                                                       TextColor="DarkGreen"
+                                                       TextColor="#16A34A"
                                                        VerticalOptions="Center" FontSize="13" />
                                             </Grid>
                                         </DataTemplate>
@@ -95,58 +103,76 @@
                 </VerticalStackLayout>
             </VerticalStackLayout>
 
+            <!-- Комментарий кухне -->
             <VerticalStackLayout Spacing="4">
                 <Label Text="Комментарий кухне"
-                       FontAttributes="Bold" FontSize="16" />
+                       FontAttributes="Bold" FontSize="16" TextColor="#111827" />
                 <Editor Text="{Binding Notes, Mode=TwoWay}"
                         Placeholder="Например: без лука, прожарка medium…"
                         AutoSize="TextChanges"
-                        MaxLength="500" />
+                        MaxLength="500"
+                        TextColor="#111827"
+                        PlaceholderColor="#9CA3AF"
+                        BackgroundColor="#F9FAFB" />
             </VerticalStackLayout>
 
+            <!-- Курс подачи, место, количество -->
             <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="12" RowDefinitions="Auto">
                 <VerticalStackLayout Grid.Column="0" Spacing="2">
                     <Label Text="Курс подачи"
-                           FontSize="13" TextColor="Gray" />
+                           FontSize="13" TextColor="#6B7280" />
                     <Picker ItemsSource="{Binding CourseOptions}"
                             ItemDisplayBinding="{Binding Label}"
-                            SelectedItem="{Binding SelectedCourseOption}" />
+                            SelectedItem="{Binding SelectedCourseOption}"
+                            TextColor="#111827"
+                            BackgroundColor="#F9FAFB" />
                 </VerticalStackLayout>
 
                 <VerticalStackLayout Grid.Column="1" Spacing="2">
                     <Label Text="Место (чек-сплит)"
-                           FontSize="13" TextColor="Gray" />
+                           FontSize="13" TextColor="#6B7280" />
                     <Entry Text="{Binding SeatText, Mode=TwoWay}"
                            Placeholder="—"
                            Keyboard="Numeric"
-                           MaxLength="3" />
+                           MaxLength="3"
+                           TextColor="#111827"
+                           PlaceholderColor="#9CA3AF"
+                           BackgroundColor="#F9FAFB" />
                 </VerticalStackLayout>
 
                 <VerticalStackLayout Grid.Column="2" Spacing="2">
                     <Label Text="Кол-во"
-                           FontSize="13" TextColor="Gray" />
+                           FontSize="13" TextColor="#6B7280" />
                     <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
                         <Button Text="−"
                                 Command="{Binding DecreaseQtyCommand}"
+                                BackgroundColor="#F3F4F6"
+                                TextColor="#111827"
                                 WidthRequest="40" />
                         <Label Text="{Binding Qty}"
-                               VerticalOptions="Center" FontSize="16" />
+                               TextColor="#111827"
+                               VerticalOptions="Center" FontSize="16" FontAttributes="Bold" />
                         <Button Text="+"
                                 Command="{Binding IncreaseQtyCommand}"
+                                BackgroundColor="#2563EB"
+                                TextColor="White"
                                 WidthRequest="40" />
                     </HorizontalStackLayout>
                 </VerticalStackLayout>
             </Grid>
 
+            <!-- Ошибка валидации -->
             <Label Text="{Binding ValidationError}"
-                   TextColor="OrangeRed" FontSize="13"
+                   TextColor="#DC2626" FontSize="13" FontAttributes="Bold"
                    IsVisible="{Binding HasValidationError}" />
 
+            <!-- Кнопка добавления в корзину -->
             <Button Text="Добавить в корзину"
                     Command="{Binding AddToCartCommand}"
                     BackgroundColor="#2563EB"
                     TextColor="White"
                     FontSize="16"
+                    FontAttributes="Bold"
                     Padding="0,14"
                     CornerRadius="10" />
 

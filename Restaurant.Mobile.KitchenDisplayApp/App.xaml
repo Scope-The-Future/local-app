@@ -1,0 +1,31 @@
+﻿<?xml version = "1.0" encoding = "UTF-8" ?>
+<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Restaurant.Mobile.KitchenDisplayApp"
+             x:Class="Restaurant.Mobile.KitchenDisplayApp.App">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
+                <ResourceDictionary Source="Resources/Styles/Styles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Color x:Key="PageBg">#0F1115</Color>
+            <Color x:Key="PanelBg">#171A21</Color>
+            <Color x:Key="CardBg">#1F2430</Color>
+            <Color x:Key="Ink">#E8EAF0</Color>
+            <Color x:Key="Muted">#9AA3B2</Color>
+            <Color x:Key="Line">#2A3140</Color>
+            <Color x:Key="Primary">#2563EB</Color>
+            <Color x:Key="Danger">#EF4444</Color>
+            <Color x:Key="Warn">#F43F5E</Color>
+
+            <Color x:Key="StationKitchen">#E67E22</Color>
+            <Color x:Key="StationBar">#3498DB</Color>
+            <Color x:Key="StationPastry">#E91E63</Color>
+
+            <Color x:Key="LaneQueued">#6B7280</Color>
+            <Color x:Key="LaneCooking">#F59E0B</Color>
+            <Color x:Key="LaneReady">#22C55E</Color>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

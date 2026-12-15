@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <Protobuf Include="Protos\gateway_ws.proto" GrpcServices="None" />
+    <PackageReference Include="Makaretu.Dns" />
+    <PackageReference Include="Makaretu.Dns.Multicast.New" />
   </ItemGroup>
 
   <ItemGroup>
@@ -31,5 +33,7 @@
     <ProjectReference Include="..\Restaurant.Domain\Restaurant.Domain.csproj" />
     <ProjectReference Include="..\Restaurant.Infrastructure\Restaurant.Infrastructure.csproj" />
   </ItemGroup>
+
+  <ProjectExtensions><VisualStudio><UserProperties appsettings_1json__JsonSchema="" /></VisualStudio></ProjectExtensions>
 
 </Project>

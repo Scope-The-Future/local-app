@@ -5,7 +5,8 @@
              xmlns:models="clr-namespace:Restaurant.Mobile.WaiterApp.Models"
              x:Class="Restaurant.Mobile.WaiterApp.Views.CartPage"
              x:DataType="vm:CartViewModel"
-             Title="Корзина">
+             Title="Корзина"
+             BackgroundColor="#F9FAFB">
 
     <Grid RowDefinitions="Auto,*,Auto">
         <Grid Grid.Row="0"
@@ -18,13 +19,15 @@
                 <Entry Text="{Binding TableNumber}"
                        Placeholder="№ стола"
                        Keyboard="Numeric"
-                       ReturnType="Next" />
+                       ReturnType="Next" 
+                       TextColor="#111827"/>
             </VerticalStackLayout>
             <VerticalStackLayout Grid.Column="1" Spacing="2">
                 <Label Text="Гости" FontSize="12" TextColor="#6B7280" />
                 <Entry Text="{Binding GuestsText}"
                        Placeholder="необязательно"
-                       Keyboard="Numeric" />
+                       Keyboard="Numeric" 
+                       TextColor="#111827"/>
             </VerticalStackLayout>
         </Grid>
 
@@ -34,7 +37,7 @@
                         SelectionMode="None"
                         IsVisible="{Binding HasItems}">
             <CollectionView.ItemTemplate>
-                <DataTemplate x:DataType="models:CartLineItem">
+                <DataTemplate x:DataType="models:CartLine">
                     <Border Margin="10,3"
                             Padding="12,8"
                             BackgroundColor="White"

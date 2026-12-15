@@ -72,7 +72,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="appsettings.json" LogicalName="appsettings.json" />
-    <EmbeddedResource Include="appsettings.Development.json" LogicalName="appsettings.Development.json" />
+    <!--<EmbeddedResource Include="appsettings.Development.json" LogicalName="appsettings.Development.json" />-->
   </ItemGroup>
   
 	<ItemGroup>
@@ -85,17 +85,25 @@
     <PackageReference Include="Refit.HttpClientFactory.Reflection" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
 	</ItemGroup>
 
 	<ItemGroup>
+	  <ProjectReference Include="..\Restaurant.Client.Discovery\Restaurant.Client.Discovery.csproj" />
 	  <ProjectReference Include="..\Restaurant.Contracts\Restaurant.Contracts.csproj" />
 	</ItemGroup>
-
+  
 	<ItemGroup>
 	  <MauiXaml Update="Views\CartPage.xaml">
 	    <Generator>MSBuild:Compile</Generator>
 	  </MauiXaml>
 	  <MauiXaml Update="Views\DishDetailPage.xaml">
+	    <Generator>MSBuild:Compile</Generator>
+	  </MauiXaml>
+	  <MauiXaml Update="Views\OrdersPage.xaml">
+	    <Generator>MSBuild:Compile</Generator>
+	  </MauiXaml>
+	  <MauiXaml Update="Views\ServePage.xaml">
 	    <Generator>MSBuild:Compile</Generator>
 	  </MauiXaml>
 	</ItemGroup>
