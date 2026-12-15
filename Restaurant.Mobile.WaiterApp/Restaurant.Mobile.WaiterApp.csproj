@@ -89,6 +89,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+	  <ProjectReference Include="..\Restaurant.Client.Discovery\Restaurant.Client.Discovery.csproj" />
 	  <ProjectReference Include="..\Restaurant.Contracts\Restaurant.Contracts.csproj" />
 	</ItemGroup>
   

@@ -27,5 +27,8 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
     <PackageVersion Include="Moq" Version="4.20.72" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />
+    <PackageVersion Include="Makaretu.Dns" Version="2.0.1" />
+    <PackageVersion Include="Makaretu.Dns.Multicast.New" Version="0.38.0" />
+    <PackageVersion Include="Zeroconf" Version="3.7.16" />
   </ItemGroup>
 </Project>
