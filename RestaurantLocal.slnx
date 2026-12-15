@@ -4,6 +4,7 @@
     <Project Path="Restaurant.Contracts/Restaurant.Contracts.csproj" Id="b5f50046-b428-4356-99bb-32aafe323c46" />
     <Project Path="Restaurant.Domain/Restaurant.Domain.csproj" />
     <Project Path="Restaurant.Infrastructure/Restaurant.Infrastructure.csproj" Id="2c37e89a-9d06-4e6b-8f6c-b3aadc0cdac0" />
+    <Project Path="Restaurant.Mobile.HostApp/Restaurant.Mobile.HostApp.csproj" Id="3138d048-da0c-42b2-b9f8-83c1daa2212a" />
     <Project Path="Restaurant.Mobile.KitchenDisplayApp/Restaurant.Mobile.KitchenDisplayApp.csproj" Id="b9ff14be-714f-4d5e-9947-70fbb63e6c95">
       <Deploy Solution="Debug|*" />
     </Project>

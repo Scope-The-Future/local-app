@@ -1,0 +1,111 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Restaurant.Mobile.HostApp.Views.TablesDetailPage"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.HostApp.ViewModels"
+             xmlns:models="clr-namespace:Restaurant.Mobile.HostApp.Models"
+             x:DataType="vm:TableDetailViewModel"
+             BackgroundColor="#F9FAFB"
+             Title="{Binding Title}">
+    <Grid RowDefinitions="Auto,Auto,*">
+
+        <!-- состояние стола -->
+        <Border Grid.Row="0" Margin="12,10" Padding="14,12"
+                BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1"
+                StrokeShape="RoundRectangle 10">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <VerticalStackLayout Grid.Column="0" Spacing="4">
+                    <Label Text="{Binding Title}" FontSize="20" FontAttributes="Bold" TextColor="#111827" />
+                    <Label Text="{Binding CapacityText}" FontSize="13" TextColor="#6B7280" />
+                    <Label Text="{Binding ActiveSummary}" FontSize="14" TextColor="#374151" />
+                </VerticalStackLayout>
+                <Border Grid.Column="1"
+                        StrokeShape="RoundRectangle 8"
+                        BackgroundColor="{Binding OccupancyColor}"
+                        Padding="10,4" VerticalOptions="Start">
+                    <Label Text="{Binding OccupancyText}" FontSize="13" FontAttributes="Bold" TextColor="White" />
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- действия -->
+        <VerticalStackLayout Grid.Row="1" Spacing="6" Margin="12,0,12,8">
+            <!-- Баннер ошибки -->
+            <Border Padding="10,6" Stroke="#FECACA" StrokeThickness="1" StrokeShape="RoundRectangle 6"
+                    BackgroundColor="#FEF2F2" IsVisible="{Binding HasError}">
+                <Label Text="{Binding ErrorMessage}" FontSize="12" TextColor="#B91C1C" />
+            </Border>
+
+            <!-- Всегда доступно: бронь по звонку + очный приход -->
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button Grid.Column="0" Text="Бронь по звонку"
+                        Command="{Binding ReserveByCallCommand}"
+                        BackgroundColor="#2563EB" TextColor="White"
+                        FontSize="13" Padding="10,10" CornerRadius="8" />
+                <Button Grid.Column="1" Text="Занять (очный)"
+                        Command="{Binding SeatWalkInCommand}"
+                        BackgroundColor="#F3F4F6" TextColor="#374151"
+                        FontSize="13" Padding="10,10" CornerRadius="8" />
+            </Grid>
+
+            <!-- По состоянию: сажать / освободить / отменить -->
+            <Button Text="Гости пришли — сажать"
+                    Command="{Binding SeatCommand}"
+                    BackgroundColor="#2563EB" TextColor="White"
+                    FontSize="14" Padding="10,10" CornerRadius="8"
+                    IsVisible="{Binding CanSeat}" />
+            <Button Text="Освободить стол"
+                    Command="{Binding CompleteCommand}"
+                    BackgroundColor="#F3F4F6" TextColor="#374151"
+                    FontSize="14" Padding="10,10" CornerRadius="8"
+                    IsVisible="{Binding CanComplete}" />
+            <Button Text="Отменить бронь"
+                    Command="{Binding CancelCommand}"
+                    BackgroundColor="#FEF2F2" TextColor="#B91C1C"
+                    FontSize="14" Padding="10,10" CornerRadius="8"
+                    IsVisible="{Binding CanCancel}" />
+        </VerticalStackLayout>
+
+        <!-- брони стола -->
+        <Grid Grid.Row="2" RowDefinitions="Auto,*">
+            <HorizontalStackLayout Grid.Row="0" Padding="12,4" Spacing="8">
+                <Label Text="Брони стола" FontSize="15" FontAttributes="Bold" TextColor="#111827" VerticalOptions="Center" />
+                <Button Text="Обновить" Command="{Binding RefreshCommand}"
+                        BackgroundColor="#F3F4F6" TextColor="#374151" FontSize="12"
+                        Padding="12,4" CornerRadius="6" />
+            </HorizontalStackLayout>
+
+            <CollectionView Grid.Row="1" ItemsSource="{Binding Reservations}" SelectionMode="None" Margin="0,0,0,8">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="models:ReservationRow">
+                        <Border Margin="12,3" Padding="12,9"
+                                BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1"
+                                StrokeShape="RoundRectangle 8">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                <VerticalStackLayout Grid.Column="0" Spacing="0">
+                                    <Label Text="{Binding DateText}" FontSize="11" TextColor="#9CA3AF" />
+                                    <Label Text="{Binding TimeRange}" FontSize="15" FontAttributes="Bold" TextColor="#111827" />
+                                </VerticalStackLayout>
+                                <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Center">
+                                    <Label Text="{Binding GuestDisplay}" FontSize="13" TextColor="#374151"
+                                           LineBreakMode="TailTruncation" MaxLines="1" />
+                                    <Label Text="{Binding GuestCountDisplay}" FontSize="11" TextColor="#9CA3AF" />
+                                </VerticalStackLayout>
+                                <Border Grid.Column="2"
+                                        StrokeShape="RoundRectangle 5"
+                                        BackgroundColor="{Binding StatusColor}"
+                                        Padding="7,2" VerticalOptions="Center">
+                                    <Label Text="{Binding StatusText}" FontSize="10" FontAttributes="Bold" TextColor="White" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </Grid>
+
+        <ActivityIndicator Grid.RowSpan="3"
+                           IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Color="#2563EB" />
+
+    </Grid>
+</ContentPage>
