@@ -178,16 +178,22 @@ public sealed partial class OrdersDisplayViewModel : ObservableObject
     }
 
     /// <summary>Отказаться от позиции: POST /api/order-items/{id}/cancel. Сервер (после фикса) пушит
-    /// OrderItemStatusChanged(Cancelled) → хаб уберёт карточку на всех дисплеях; локально — сразу.</summary>
+    /// OrderItemStatusChanged(Cancelled) → хаб уберёт карточку на всех дисплеях</summary>
+    private const string OtherReason = "Другая причина…";
+
     [RelayCommand]
     private async Task RefuseAsync(KitchenTicket? ticket)
     {
         if (ticket is null || ticket.IsBusy) return;
+
+        var reason = await AskRefuseReasonAsync(ticket);
+        if (reason is null) return; // пользователь закрыл диалог — ничего не делаем
+
         ticket.IsBusy = true;
         try
         {
             var resp = await _api.CancelItemAsync(ticket.OrderItemId,
-                new CancelRequest("Отказано кухней"), CancellationToken.None);
+                new CancelRequest(reason), CancellationToken.None);
             if (resp.IsSuccessStatusCode)
                 RemoveTicket(ticket.OrderItemId);
             else
@@ -201,6 +207,32 @@ public sealed partial class OrdersDisplayViewModel : ObservableObject
         {
             ticket.IsBusy = false;
         }
+    }
+
+    /// <summary>Диалог причины: быстрые варианты или ввод своей. null = отмена.</summary>
+    private static async Task<string?> AskRefuseReasonAsync(KitchenTicket ticket)
+    {
+        var page = Application.Current?.Windows.FirstOrDefault()?.Page;
+        if (page is null) return null;
+
+        var choice = await page.DisplayActionSheetAsync(
+            $"Причина отказа: {ticket.MenuItemName}",
+            "Отмена", null,
+            "Закончился продукт",
+            "Не успеваем / перегруз кухни",
+            "Позиция недоступна",
+            OtherReason);
+
+        if (choice is null or "Отмена") return null;
+        if (choice != OtherReason) return choice;
+
+        var custom = await page.DisplayPromptAsync(
+            "Причина отказа", "Опишите причину:",
+            accept: "Отказать", cancel: "Отмена",
+            placeholder: "Например: нет сыра для пиццы",
+            maxLength: 200, keyboard: Keyboard.Text);
+
+        return string.IsNullOrWhiteSpace(custom) ? null : custom.Trim();
     }
 
     private void OnConn(HubConnectionState s)
