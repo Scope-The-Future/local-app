@@ -107,3 +107,28 @@ public enum OutboxStatus
     Sent = 1,
     Failed = 2
 }
+
+public enum ReservationStatus
+{
+    /// <summary>Бронь подтверждена, стол занят на окно [StartsAt, EndsAt).</summary>
+    Confirmed = 0,
+
+    /// <summary>Гости сели (стол физически занят сейчас). Переход из Confirmed.</summary>
+    Seated = 1,
+
+    /// <summary>Визит завершён, стол свободен. Переход из Seated.</summary>
+    Completed = 2,
+
+    /// <summary>Гости не пришли, стол свободен. Переход из Confirmed.</summary>
+    NoShow = 3,
+
+    /// <summary>Бронь отменена (до прихода гостей), стол свободен. Через POST .../cancel.</summary>
+    Cancelled = 4,
+}
+
+public enum TableOccupancy
+{
+    Free = 0,
+    Reserved = 1,
+    Seated = 2,
+}
