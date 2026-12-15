@@ -1,0 +1,127 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Restaurant.Mobile.HostApp.Views.TablesPage"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.HostApp.ViewModels"
+             xmlns:models="clr-namespace:Restaurant.Mobile.HostApp.Models"
+             x:DataType="vm:TablesViewModel"
+             BackgroundColor="#F9FAFB"
+             Title="Столы">
+
+    <Grid RowDefinitions="Auto,Auto,*">
+
+        <Grid Grid.Row="0" Padding="12,10" ColumnDefinitions="*,Auto" ColumnSpacing="10" BackgroundColor="White">
+            <VerticalStackLayout Grid.Column="0" Spacing="0" VerticalOptions="Center">
+                <Label Text="Занятость столов" FontSize="18" FontAttributes="Bold" TextColor="#111827" />
+                <Label Text="Резерв по звонку · очный приход" FontSize="12" TextColor="#6B7280" />
+            </VerticalStackLayout>
+            <Button Grid.Column="1" Text="Обновить" Command="{Binding RefreshCommand}"
+                    BackgroundColor="#F3F4F6" TextColor="#374151" FontSize="12"
+                    Padding="14,6" CornerRadius="6" />
+        </Grid>
+
+        <Border Grid.Row="1" Margin="12,6" Padding="10,6"
+                Stroke="#FECACA" StrokeThickness="1"
+                BackgroundColor="#FEF2F2" IsVisible="{Binding Booking.HasError}">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="6" />
+            </Border.StrokeShape>
+            <Label Text="{Binding Booking.ErrorMessage}" FontSize="12" TextColor="#B91C1C" />
+        </Border>
+
+        <CollectionView Grid.Row="2"
+                        ItemsSource="{Binding Booking.Tables}"
+                        SelectionMode="None"
+                        Margin="0,4,0,8">
+
+            <CollectionView.EmptyView>
+                <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="6">
+                    <Label Text="Столов нет" FontSize="18" FontAttributes="Bold" TextColor="#374151" HorizontalOptions="Center" />
+                    <Label Text="Проверьте соединение с сервером и нажмите «Обновить»"
+                           TextColor="#6B7280" HorizontalOptions="Center" HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+            </CollectionView.EmptyView>
+
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="models:TableRow">
+                    <Border Margin="10,4" Padding="14,12"
+                            BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="10" />
+                        </Border.StrokeShape>
+
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer
+                                Command="{Binding Source={RelativeSource AncestorType={x:Type vm:TablesViewModel}}, Path=OpenDetailCommand}"
+                                CommandParameter="{Binding .}" />
+                        </Border.GestureRecognizers>
+
+                        <VerticalStackLayout Spacing="8">
+                            <!-- Строка: № стола + вместимость + бейдж -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                <Label Grid.Column="0"
+                                       Text="{Binding TableNumber, StringFormat='Стол {0}'}"
+                                       FontSize="17" FontAttributes="Bold" TextColor="#111827" VerticalOptions="Center" />
+                                <Label Grid.Column="1"
+                                       Text="{Binding Capacity, StringFormat='{0} мест'}"
+                                       FontSize="12" TextColor="#9CA3AF" VerticalOptions="Center" />
+
+                                <Border Grid.Column="2" Padding="8,2" VerticalOptions="Center" BackgroundColor="{Binding OccupancyColor}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="6" />
+                                    </Border.StrokeShape>
+                                    <Label Text="{Binding OccupancyText}" FontSize="11" FontAttributes="Bold" TextColor="White" />
+                                </Border>
+                            </Grid>
+
+                            <!-- Сводка по активной брони -->
+                            <Label Text="{Binding ActiveSummary}" FontSize="13" TextColor="#374151"
+                                   LineBreakMode="TailTruncation" MaxLines="1" />
+
+                            <!-- Быстрые действия -->
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" Margin="0,2,0,0">
+                                <!-- Primary -->
+                                <Button Grid.Column="0" Text="Занять"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:TablesViewModel}}, Path=SeatWalkInCommand}"
+                                        CommandParameter="{Binding .}"
+                                        BackgroundColor="#2563EB" TextColor="White"
+                                        FontSize="13" Padding="10,8" CornerRadius="8"
+                                        IsVisible="{Binding IsFree}" />
+                                <Button Grid.Column="0" Text="Сажать"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:TablesViewModel}}, Path=SeatCommand}"
+                                        CommandParameter="{Binding .}"
+                                        BackgroundColor="#2563EB" TextColor="White"
+                                        FontSize="13" Padding="10,8" CornerRadius="8"
+                                        IsVisible="{Binding IsReserved}" />
+                                <Button Grid.Column="0" Text="Освободить"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:TablesViewModel}}, Path=CompleteCommand}"
+                                        CommandParameter="{Binding .}"
+                                        BackgroundColor="#2563EB" TextColor="White"
+                                        FontSize="13" Padding="10,8" CornerRadius="8"
+                                        IsVisible="{Binding IsSeated}" />
+
+                                <!-- Secondary -->
+                                <Button Grid.Column="1" Text="Бронь"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:TablesViewModel}}, Path=ReserveCommand}"
+                                        CommandParameter="{Binding .}"
+                                        BackgroundColor="#F3F4F6" TextColor="#374151"
+                                        FontSize="13" Padding="10,8" CornerRadius="8"
+                                        IsVisible="{Binding CanBookQuick}" />
+                                <Button Grid.Column="1" Text="Отменить"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:TablesViewModel}}, Path=CancelCommand}"
+                                        CommandParameter="{Binding .}"
+                                        BackgroundColor="#F3F4F6" TextColor="#B91C1C"
+                                        FontSize="13" Padding="10,8" CornerRadius="8"
+                                        IsVisible="{Binding IsReserved}" />
+                            </Grid>
+                        </VerticalStackLayout>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <ActivityIndicator Grid.RowSpan="3"
+                           IsRunning="{Binding Booking.IsBusy}" 
+                           IsVisible="{Binding Booking.IsBusy}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Color="#2563EB" />
+    </Grid>
+</ContentPage>

@@ -1,0 +1,97 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+            xmlns:vm="clr-namespace:Restaurant.Mobile.HostApp.ViewModels"
+             x:Class="Restaurant.Mobile.HostApp.Views.ReservePage"
+             x:DataType="vm:ReserveViewModel"
+             BackgroundColor="#F9FAFB"
+             Title="{Binding Title}">
+    <Grid RowDefinitions="*,Auto">
+        <ScrollView Grid.Row="0">
+            <VerticalStackLayout Padding="12,10" Spacing="10">
+
+                <!-- Баннер ошибки -->
+                <Border Padding="10,6" Stroke="#FECACA" StrokeThickness="1" StrokeShape="RoundRectangle 6"
+                        BackgroundColor="#FEF2F2" IsVisible="{Binding HasError}">
+                    <Label Text="{Binding ErrorMessage}" FontSize="12" TextColor="#B91C1C" />
+                </Border>
+
+                <!-- Гость -->
+                <Border Padding="12,10" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Имя гостя" FontSize="12" TextColor="#6B7280" />
+                        <Entry Text="{Binding GuestName}" Placeholder="Напр. Иванов И. И."
+                               TextColor="#111827" BackgroundColor="Transparent" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Телефон + кол-во гостей -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Border Padding="12,10" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Телефон" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding Phone}" Placeholder="+7…" Keyboard="Telephone"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1" Padding="12,10" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Гостей" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding GuestCountText}" Placeholder="2" Keyboard="Numeric"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+
+                <!-- Дата + время начала -->
+                <Border Padding="12,10" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="Время начала" FontSize="12" TextColor="#6B7280" />
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <DatePicker Date="{Binding StartDate}" Grid.Row="0" Format="dd.MM.yyyy" TextColor="#111827" />
+                            <TimePicker Time="{Binding StartTime}" Grid.Row="1" Format="HH:mm" TextColor="#111827" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Длительность -->
+                <Border Padding="12,10" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Длительность (1–4 ч)" FontSize="12" TextColor="#6B7280" />
+                        <Picker ItemsSource="{Binding Durations}"
+                                ItemDisplayBinding="{Binding Label}"
+                                SelectedItem="{Binding SelectedDuration}"
+                                TitleColor="#111827" TextColor="#111827" BackgroundColor="Transparent" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Заметка -->
+                <Border Padding="12,10" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Заметка" FontSize="12" TextColor="#6B7280" />
+                        <Entry Text="{Binding Notes}" Placeholder="День рождения, ребёнок, у окна…"
+                               TextColor="#111827" BackgroundColor="Transparent" />
+                    </VerticalStackLayout>
+                </Border>
+
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- Нижняя панель: Отмена / Забронировать -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10" Padding="12,8"
+              BackgroundColor="White">
+            <Button Grid.Column="0" Text="Отмена"
+                    Command="{Binding CancelFormCommand}"
+                    BackgroundColor="#F3F4F6" TextColor="#374151"
+                    FontSize="14" Padding="10,12" CornerRadius="8" />
+            <Button Grid.Column="1" Text="Забронировать"
+                    Command="{Binding SubmitCommand}"
+                    BackgroundColor="#2563EB" TextColor="White"
+                    FontSize="14" FontAttributes="Bold" Padding="10,12" CornerRadius="8" />
+        </Grid>
+
+        <ActivityIndicator Grid.RowSpan="2"
+                           IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Color="#2563EB" />
+
+    </Grid>
+</ContentPage>

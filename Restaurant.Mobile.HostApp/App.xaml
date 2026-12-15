@@ -1,0 +1,31 @@
+﻿<?xml version = "1.0" encoding = "UTF-8" ?>
+<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Restaurant.Mobile.HostApp"
+             x:Class="Restaurant.Mobile.HostApp.App">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
+                <ResourceDictionary Source="Resources/Styles/Styles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Color x:Key="PageBg">#F9FAFB</Color>
+            <Color x:Key="CardBg">White</Color>
+            <Color x:Key="InkPrimary">#111827</Color>
+            <Color x:Key="InkSecondary">#6B7280</Color>
+            <Color x:Key="InkMuted">#9CA3AF</Color>
+            <Color x:Key="Accent">#2563EB</Color>
+            <Color x:Key="Free">#22C55E</Color>
+            <Color x:Key="Reserved">#F59E0B</Color>
+            <Color x:Key="Seated">#EF4444</Color>
+            <Color x:Key="Divider">#E5E7EB</Color>
+
+            <Style TargetType="Button">
+                <Setter Property="FontFamily" Value="OpenSansSemibold" />
+            </Style>
+            <Style TargetType="Label">
+                <Setter Property="FontFamily" Value="OpenSansRegular" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

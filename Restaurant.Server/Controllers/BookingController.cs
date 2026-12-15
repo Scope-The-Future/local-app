@@ -16,7 +16,7 @@ public sealed class BookingController : ControllerBase
     // На бою — из конфигурации точки (IOptions<BookingOptions>); здесь const, чтобы тесты
     // строили контроллер без зависимостей.
     private const int MinReservationHours = 1;
-    private const int MaxReservationHours = 4;
+    private const int MaxReservationHours = 10;
 
     public BookingController(AppDbContext db) => _db = db;
 
