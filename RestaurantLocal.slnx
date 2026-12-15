@@ -8,6 +8,7 @@
     <Project Path="Restaurant.Mobile.KitchenDisplayApp/Restaurant.Mobile.KitchenDisplayApp.csproj" Id="b9ff14be-714f-4d5e-9947-70fbb63e6c95">
       <Deploy Solution="Debug|*" />
     </Project>
+    <Project Path="Restaurant.Mobile.ShefApp/Restaurant.Mobile.ShefApp.csproj" Id="23467441-550b-4777-bd93-1278f4f60681" />
     <Project Path="Restaurant.Mobile.WaiterApp/Restaurant.Mobile.WaiterApp.csproj" Id="d4ada7bd-b1de-4667-90d7-4d5ffc6a95a0">
       <Deploy Solution="Debug|*" />
     </Project>
