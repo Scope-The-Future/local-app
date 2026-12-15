@@ -18,6 +18,8 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Refit" />
     <PackageReference Include="Swashbuckle.AspNetCore" />
+    <PackageReference Include="Makaretu.Dns" />
+    <PackageReference Include="Makaretu.Dns.Multicast.New" />
   </ItemGroup>
 
   <ItemGroup>

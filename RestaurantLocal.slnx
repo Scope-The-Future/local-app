@@ -1,12 +1,15 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="Restaurant.Client.Discovery/Restaurant.Client.Discovery.csproj" Id="e6cfba53-c144-40f2-8908-9cf6d87ed697" />
     <Project Path="Restaurant.Contracts/Restaurant.Contracts.csproj" Id="b5f50046-b428-4356-99bb-32aafe323c46" />
     <Project Path="Restaurant.Domain/Restaurant.Domain.csproj" />
     <Project Path="Restaurant.Infrastructure/Restaurant.Infrastructure.csproj" Id="2c37e89a-9d06-4e6b-8f6c-b3aadc0cdac0" />
     <Project Path="Restaurant.Mobile.KitchenDisplayApp/Restaurant.Mobile.KitchenDisplayApp.csproj" Id="b9ff14be-714f-4d5e-9947-70fbb63e6c95">
       <Deploy Solution="Debug|*" />
     </Project>
-    <Project Path="Restaurant.Mobile.WaiterApp/Restaurant.Mobile.WaiterApp.csproj" Id="d4ada7bd-b1de-4667-90d7-4d5ffc6a95a0" />
+    <Project Path="Restaurant.Mobile.WaiterApp/Restaurant.Mobile.WaiterApp.csproj" Id="d4ada7bd-b1de-4667-90d7-4d5ffc6a95a0">
+      <Deploy Solution="Debug|*" />
+    </Project>
     <Project Path="Restaurant.Server/Restaurant.Server.csproj" Id="071ddc69-4b87-4f65-be4e-da1e46268ca3" />
   </Folder>
   <Folder Name="/tests/">

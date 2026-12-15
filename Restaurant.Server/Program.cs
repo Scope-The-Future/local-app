@@ -4,6 +4,7 @@ using Npgsql;
 using Restaurant.Infrastructure.Persistence;
 using Restaurant.Infrastructure.Persistence.Seed;
 using Restaurant.Server.Hubs;
+using Restaurant.Server.Services;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -31,7 +32,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 
-
+builder.Services.AddHostedService<ServicePublisher>();
 
 var app = builder.Build();
 
