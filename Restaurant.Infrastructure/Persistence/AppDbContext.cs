@@ -23,6 +23,8 @@ public sealed class AppDbContext : DbContext
 
     public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
     public DbSet<IncomingUpdate> IncomingUpdates => Set<IncomingUpdate>();
+
+    public DbSet<TableReservation> TableReservations { get; set; }
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
