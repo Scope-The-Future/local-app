@@ -3,6 +3,7 @@ using Microsoft.OpenApi.Models;
 using Npgsql;
 using Restaurant.Infrastructure.Persistence;
 using Restaurant.Infrastructure.Persistence.Seed;
+using Restaurant.Server.Sync;
 using Restaurant.Server.Hubs;
 using Restaurant.Server.Services;
 using System.Text.Json.Serialization;
@@ -31,6 +32,20 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
+builder.Services.Configure<SyncOptions>(builder.Configuration.GetSection(SyncOptions.SectionName));
+builder.Services.AddHttpClient("fleet", c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(
+        builder.Configuration.GetValue<int>($"{SyncOptions.SectionName}:HttpTimeoutSec", 30));
+});
+
+builder.Services.AddSingleton<SyncState>();
+builder.Services.AddSingleton<GatewayConnection>();
+
+builder.Services.AddHostedService(sp => sp.GetRequiredService<GatewayConnection>());
+
+builder.Services.AddSingleton<OutboxSender>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<OutboxSender>());
 
 builder.Services.AddHostedService<ServicePublisher>();
 
@@ -62,6 +77,9 @@ for (int attempt = 0; ; attempt++)
 
         if (!await db.Menus.AnyAsync(stoppingToken))
             await db.SeedAsync(stoppingToken);
+
+        await db.SeedPointAsync(stoppingToken);
+
         app.Logger.LogInformation("DB migrated and seeded (attempt {Attempt}).", attempt);
         break;
     }

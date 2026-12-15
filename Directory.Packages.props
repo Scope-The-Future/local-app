@@ -18,6 +18,11 @@
     <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="7.2.0" />
     <PackageVersion Include="Microsoft.Maui.Controls" Version="10.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Debug" Version="10.0.2" />
+	<PackageVersion Include="Refit.HttpClientFactory.Reflection" Version="17.1.0" />
+  <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
+  <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
+  <PackageVersion Include="Google.Protobuf" Version="3.29.3" />
+<PackageVersion Include="Grpc.Tools" Version="2.70.0" />
     <PackageVersion Include="Refit.HttpClientFactory.Reflection" Version="17.1.0" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />

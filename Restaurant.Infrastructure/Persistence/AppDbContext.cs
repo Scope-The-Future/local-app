@@ -21,6 +21,8 @@ public sealed class AppDbContext : DbContext
     public DbSet<StopList> StopList => Set<StopList>();
     public DbSet<PreparationStation> PreparationStations => Set<PreparationStation>();
 
+    public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
+    public DbSet<IncomingUpdate> IncomingUpdates => Set<IncomingUpdate>();
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
