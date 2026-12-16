@@ -109,7 +109,7 @@ public class BookingTests
     public async Task Reserve_AboveMaxDuration_Returns400()
     {
         using var sut = new BookingSut();
-        var req = new CreateReservationRequest(Guid.NewGuid(), DateTime.UtcNow.AddMinutes(30), 300); // 5h > 4h
+        var req = new CreateReservationRequest(Guid.NewGuid(), DateTime.UtcNow.AddMinutes(30), 900); // 5h > 4h
         var result = await sut.Controller.Reserve("1", req, default);
         Assert.Equal(400, result.Status());
     }
