@@ -6,7 +6,7 @@ namespace Restaurant.Server.Tests;
 public class CancelItemTests
 {
     [Fact]
-    public async Task Cancel_accepted_item_cancels_and_recomputes_but_does_not_notify()
+    public async Task Cancel_accepted_item_cancels_and_recomputes_and_notifies()
     {
         using var sut = new Sut();
         var (order, item) = sut.SeedOrderWithItem(TestIds.Borsch, 1, 350m, 1);   // TotalAmount=350
@@ -23,9 +23,14 @@ public class CancelItemTests
         var orderDto = (await sut.Controller.GetById(order.OrderId, CancellationToken.None)).Get<OrderDto>();
         Assert.Equal(0m, orderDto.TotalAmount);
 
-        // ТЕКУЩЕЕ ПОВЕДЕНИЕ: CancelItem не пушит событие (см. README — отдельная item-level нотификация
-        // не заложена; при необходимости добавить NotifyItemStatusChangedAsync в CancelItem).
-        Assert.False(sut.Client.AnyNotifications);
+        // CancelItem пушит OrderItemStatusChanged(Cancelled), чтобы все дисплеи (кухня/официант)
+        // убрали карточку без доп. GET — иначе отмена видна только на инициировавшем её дисплее.
+        var e = Assert.Single(sut.Client.ItemStatusChanged);
+        Assert.Equal(item.OrderItemId, e.ItemId);
+        Assert.Equal(order.OrderId, e.OrderId);
+        Assert.Equal(OrderItemStatus.Accepted, e.OldStatus);
+        Assert.Equal(OrderItemStatus.Cancelled, e.NewStatus);
+        Assert.Equal(1, sut.Client.TotalNotifications); // ровно одно событие, не больше
     }
 
     [Fact]
