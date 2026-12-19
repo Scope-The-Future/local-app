@@ -15,18 +15,18 @@ public sealed class IngredientsController : ControllerBase
     public IngredientsController(AppDbContext db) => _db = db;
 
     //  GET /api/ingredients?q=... — поиск по имени (case-insensitive, содержит) 
-    // Без q — все, по имени. Лимит 50 — autocomplete не должен вернуть тысячи строк; на бою — пагинация.
+    // Без q — все, по имени. Лимит 50 — autocomplete не должен вернуть тысячи строк; 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<IngredientDto>>> Search(
-        [FromQuery] string? q, CancellationToken ct)
+        [FromQuery] string? q, CancellationToken ct, int count = 1000)
     {
         var query = _db.Ingredients.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(i => i.Name.ToLower().Contains(q.ToLower()));
-
+        var debug = await query.ToListAsync();
         var rows = await query
             .OrderBy(i => i.Name)
-            .Take(50)
+            .Take(count)
             .Select(i => new IngredientDto(
                 i.IngredientId, i.Name, i.Kind, i.Unit,
                 i.Allergens, i.ContainsGmo,
@@ -38,11 +38,7 @@ public sealed class IngredientsController : ControllerBase
 
     //  POST /api/ingredients — создать 
     // БЖУ — nullable: не для всех ингредиентов известны (напр., соль — только наличие). Allergens —
-    // список строк-аллергенов из справочника; валидация значений — на бою (здесь принимаем как есть).
-    //
-    // Идемпотентность: доменный Ingredient не имеет OperationId-колонки, поэтому каждый POST создаёт
-    // новый. Дублирование по имени НЕ запрещаем — ингредиенты могут различаться поставщиком/БЖУ
-    // (уточняется шефом). Если нужна идемпотентность — добавьте OperationId в модель + уникальный индекс.
+    // список строк-аллергенов из справочника; валидация значений — на бою (здесь принимаем как есть)
     [HttpPost]
     public async Task<ActionResult<IngredientDto>> Create([FromBody] CreateIngredientRequest req, CancellationToken ct)
     {

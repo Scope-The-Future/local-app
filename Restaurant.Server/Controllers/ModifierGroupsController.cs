@@ -92,14 +92,16 @@ public sealed class ModifierGroupsController : ControllerBase
             .FirstOrDefaultAsync(g => g.ModifierGroupId == groupId, ct);
         if (group is null) return NotFound($"Modifier group {groupId} not found.");
 
-        group.Options.Add(new ModifierOption
+        var option = new ModifierOption
         {
             ModifierOptionId = Guid.CreateVersion7(),
             ModifierGroupId = groupId,
             Name = req.Name.Trim(),
             PriceDelta = req.PriceDelta,
             AddsAllergens = req.AddsAllergens?.ToList() ?? new(),
-        });
+        };
+
+        _db.Add(option);
         await _db.SaveChangesAsync(ct);
 
         return Ok(ToDto(group));
