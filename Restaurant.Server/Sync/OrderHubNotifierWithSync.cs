@@ -1,14 +1,16 @@
-﻿using Restaurant.Contracts.Orders.DTO;
+﻿using Microsoft.EntityFrameworkCore;
+using Restaurant.Contracts.Orders.DTO;
 using Restaurant.Domain;
 using Restaurant.Gateway.V1;
 using Restaurant.Infrastructure.Persistence;
 using Restaurant.Infrastructure.Persistence.Helpers;
 using Restaurant.Server.Hubs;
+using Restaurant.Server.Sync;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.EntityFrameworkCore;
+using OutboxEvent = Restaurant.Domain.OutboxEvent;
 
-namespace Restaurant.Server.Sync;
+namespace Restaurant.Server.Hubs;
 
 public sealed class OrderHubNotifierWithSync : IOrderHubNotifier
 {
@@ -128,13 +130,15 @@ public sealed class OrderHubNotifierWithSync : IOrderHubNotifier
         // а отмена — не кухонная смена статуса. Доставку покрывает outbox.
     }
 
+    // ---------- хелперы ----------
+
     private async Task EnqueueOutboxAsync(string type, object data, CancellationToken ct)
     {
         try
         {
             using var scope = _scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.OutboxEvents.Add(new Domain.OutboxEvent
+            db.OutboxEvents.Add(new OutboxEvent
             {
                 OutboxEventId = Guid.CreateVersion7(),
                 Type = type,

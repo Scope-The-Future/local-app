@@ -1,3 +1,12 @@
+// WebSocket-протокол точка <-> gateway-ws. Каждое WS-сообщение — ровно один БИНАРНЫЙ кадр Frame.
+// Эволюция: номера полей не переиспользуются; неизвестные поля и варианты oneof получатель
+// игнорирует; новое добавляется под новыми номерами; несовместимое — новый protocol_version.
+//
+// protocol_version = 2 (с v2 добавлены: GetReservationStatus, PlaceReservation,
+// GetTablesAvailability, OrderStatusChanged; кадры MenuRequest/GetOrderStatus/PlaceOnlineOrder
+// теперь могут идти в ОБЕ стороны — точка запрашивает у шлюза И шлюз у точки).
+// v2.1 (обратно-совместимо, только новые номера): CancelReservation (шлюз -> точка),
+// TableStatusChanged и ReservationStatusChanged (точка -> шлюз, booking-пуш).
 syntax = "proto3";
 
 package restaurant.gateway.v1;
@@ -34,13 +43,16 @@ message Frame {
     PlaceReservation place_reservation = 24;            // шлюз -> точка: создание брони
     GetTablesAvailability get_tables_availability = 25; // шлюз -> точка: доступные столы
     OrderStatusChanged order_status_changed = 26;       // точка -> шлюз: статус заказа/позиции сменился на кухне
+    ReservationStatusChanged reservation_status_changed = 27; // точка -> шлюз: статус брони изменился
+    TableStatusChanged table_status_changed = 28;       // точка -> шлюз: состояние стола изменилось
+    CancelReservation cancel_reservation = 29;          // шлюз -> точка: гость отменяет бронь с сайта
   }
 }
 
 message Hello {
   string point_id = 1;
   string token = 2;
-  uint32 protocol_version = 3;
+  uint32 protocol_version = 3;           // 2
 }
 
 message HelloOk {
@@ -167,6 +179,7 @@ message MenuSnapshot {
 //   "create_order"          -> payload = OrderDto
 //   "fetch_reservation_status" -> payload = TableReservationDto
 //   "place_reservation"     -> payload = TableReservationDto
+//   "cancel_reservation"    -> payload = TableReservationDto
 //   "fetch_tables_availability" -> payload = { tables: [TableOverviewDto...], at }
 message BusinessResponse {
   string request_id = 1;
@@ -232,6 +245,45 @@ message OrderStatusChanged {
   string new_status = 5;
   int64 at_unix_ms = 6;
   string point_id = 7;
+}
+
+// Точка -> шлюз: статус брони изменился (WS-инициированные операции: PlaceReservation ->
+// confirmed, CancelReservation -> cancelled; локальные операции мэтра-д дополнительно
+// дублируются outbox-событием reservation.status_changed).
+// old_status пустой => бронь создана. Статусы: confirmed|seated|completed|noshow|cancelled
+// (lowercase-имена ReservationStatus; у этого enum нет DbCode, в БД хранится как int).
+message ReservationStatusChanged {
+  string event_id = 1;                   // GUID, ключ идемпотентности
+  string reservation_id = 2;
+  string table_number = 3;               // стол брони
+  string old_status = 4;                 // "" при создании
+  string new_status = 5;
+  string reason = 6;                     // причина отмены, если есть
+  int64 at_unix_ms = 7;
+  string point_id = 8;
+}
+
+// Точка -> шлюз: состояние стола изменилось (free/reserved/seated) — карта стола на сайте.
+// Активная бронь идентифицируется по reservation_id, сайт сопоставляет её с гостем.
+// Дублируется outbox-событием reservation.status_changed (каноничная доставка).
+message TableStatusChanged {
+  string event_id = 1;                   // GUID, ключ идемпотентности
+  string table_number = 2;
+  string occupancy = 3;                  // free | reserved | seated
+  string active_reservation_id = 4;      // "" = нет активной брони
+  string active_reservation_status = 5;  // confirmed | seated (статус активной брони)
+  int64 at_unix_ms = 6;
+  string point_id = 7;
+}
+
+// Шлюз -> точка: гость отменяет бронь с сайта. Ответ точки —
+// BusinessResponse(operation="cancel_reservation", payload=TableReservationDto);
+// ошибки: bad_request (не GUID), not_found, conflict (уже отменена/NoShow).
+message CancelReservation {
+  string request_id = 1;
+  string reservation_id = 2;             // GUID
+  string reason = 3;                     // причина отмены от гостя
+  string point_id = 4;                   // для маршрутизации/сверки
 }
 
 // Загрузка фото блюда из точки напрямую через WebSocket.

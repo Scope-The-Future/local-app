@@ -22,6 +22,8 @@ public sealed class LocalApi
         _log = log;
     }
 
+    // ---------- ЧТЕНИЕ ----------
+
     public async Task<MenuDto?> GetMenuAsync(CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
@@ -63,6 +65,8 @@ public sealed class LocalApi
         var u = Unwrap(ar);
         return new Result<AvailabilityResultDto>(u.Value, u.ErrorCode, u.Message);
     }
+
+    // ---------- ЗАПИСЬ ----------
 
     // Создание онлайн-заказа. Source = Online. Идемпотентность по OperationId.
     public async Task<Result<OrderDto>> CreateOnlineOrderAsync(CreateOrderRequest req, CancellationToken ct)
@@ -175,17 +179,430 @@ public sealed class LocalApi
         return new Result<OrderDto>(u.Value, u.ErrorCode, u.Message);
     }
 
-    // Бронирование — переиспользует BookingController.Reserve (валидация, идемпотентность,
-    // проверка пересечений, нотификация хаба).
-    public async Task<Result<TableReservationDto>> ReserveAsync(
+    // ---------- WS-инициируемое бронирование ----------
+    //
+    // Reimplemented (как CreateOnlineOrderAsync), а не через BookingController.Reserve/Cancel:
+    // 1) уведомление о состоянии стола в контроллере строится коррелированным подзапросом
+    //    (EF транслирует в APPLY — несовместимо с SQLite тестовой среды, а на WS-пути нам нужен
+    //    предсказуемый лёгкий overview для пуша);
+    // 2) WS-путь должен быть идемпотентен для ретраев шлюза (повтор отмены => успех, а не 409).
+    // Контроллер остаётся каноничным путём мэтра-д (HTTP); логика зеркалируется 1:1.
+
+    /// <summary>Онлайн-бронь: валидация + идемпотентность + пересечение окон + пуш.</summary>
+    public async Task<Result<TableReservationDto>> ReserveForGatewayAsync(
         string tableNumber, CreateReservationRequest req, CancellationToken ct)
     {
+        if (req.OperationId == Guid.Empty)
+            return Result<TableReservationDto>.Fail("bad_request", "OperationId is required.");
+        if (req.DurationMinutes <= 0)
+            return Result<TableReservationDto>.Fail("bad_request", "DurationMinutes must be > 0.");
+        // Зеркало ограничений BookingController (MinReservationHours=1, MaxReservationHours=12).
+        if (req.DurationMinutes < 60 || req.DurationMinutes > 720)
+            return Result<TableReservationDto>.Fail("bad_request", "Duration must be between 1h and 12h.");
+        var now = DateTime.UtcNow;
+        if (req.StartsAt < now)
+            return Result<TableReservationDto>.Fail("bad_request", "StartsAt must be in the future.");
+
         using var scope = _scopes.CreateScope();
-        var c = scope.ServiceProvider.GetRequiredService<BookingController>();
-        var ar = await c.Reserve(tableNumber, req, ct);
-        var u = Unwrap(ar);
-        return new Result<TableReservationDto>(u.Value, u.ErrorCode, u.Message);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var notifier = scope.ServiceProvider.GetRequiredService<IBookingHubNotifier>();
+
+        var table = await db.RestaurantTables.AsNoTracking()
+            .Where(t => t.Number == tableNumber)
+            .Select(t => new { t.RestaurantTableId, t.Number, t.Capacity })
+            .FirstOrDefaultAsync(ct);
+        if (table is null)
+            return Result<TableReservationDto>.Fail("not_found", $"Table '{tableNumber}' not found.");
+
+        if (req.GuestCount is { } gc && gc > table.Capacity)
+            return Result<TableReservationDto>.Fail("bad_request", $"GuestCount {gc} exceeds table capacity {table.Capacity}.");
+
+        // Идемпотентность: повтор OperationId => вернуть уже созданную бронь, без побочных эффектов.
+        var existingId = await db.TableReservations.AsNoTracking()
+            .Where(r => r.OperationId == req.OperationId)
+            .Select(r => (Guid?)r.TableReservationId)
+            .FirstOrDefaultAsync(ct);
+        if (existingId is { } eid)
+            return Result<TableReservationDto>.Ok(await LoadReservationDtoAsync(db, eid, ct));
+
+        var startsAt = req.StartsAt;
+        var endsAt = startsAt.AddMinutes(req.DurationMinutes);
+
+        // Пересечение окон: Confirmed/Seated бронь с [startsAt, endsAt) -> конфликт.
+        var conflict = await db.TableReservations.AsNoTracking()
+            .Where(r => r.RestaurantTableId == table.RestaurantTableId
+                && (r.Status == ReservationStatus.Confirmed || r.Status == ReservationStatus.Seated)
+                && r.StartsAt < endsAt && startsAt < r.EndsAt)
+            .OrderBy(r => r.StartsAt)
+            .Select(r => new { r.TableReservationId, r.StartsAt, r.EndsAt })
+            .FirstOrDefaultAsync(ct);
+        if (conflict is not null)
+            return Result<TableReservationDto>.Fail("conflict",
+                $"Table is already reserved for this time window (conflicts with reservation {conflict.TableReservationId}).");
+
+        var reservation = new TableReservation
+        {
+            TableReservationId = Guid.CreateVersion7(),
+            RestaurantTableId = table.RestaurantTableId,
+            StartsAt = startsAt,
+            EndsAt = endsAt,
+            DurationMinutes = req.DurationMinutes,
+            Status = ReservationStatus.Confirmed,
+            GuestName = req.GuestName,
+            GuestCount = req.GuestCount,
+            Phone = req.Phone,
+            Notes = req.Notes,
+            OperationId = req.OperationId,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.TableReservations.Add(reservation);
+        await db.SaveChangesAsync(ct);
+
+        var dto = await LoadReservationDtoAsync(db, reservation.TableReservationId, ct);
+
+        // Локальная доска (BookingHub) + облако (декоратор: outbox + WS TableStatusChanged).
+        var overview = await BuildTableOverviewAsync(db, table.RestaurantTableId, table.Number, table.Capacity, now, ct);
+        await notifier.NotifyTableStatusChangedAsync(table.Number, overview, now, ct);
+
+        return Result<TableReservationDto>.Ok(dto);
     }
+
+    /// <summary>Отмена брони с сайта. Идемпотентна: повтор => текущая (уже отменённая) бронь.</summary>
+    public async Task<Result<TableReservationDto>> CancelReservationForGatewayAsync(
+        Guid reservationId, string? reason, CancellationToken ct)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var notifier = scope.ServiceProvider.GetRequiredService<IBookingHubNotifier>();
+
+        var r = await db.TableReservations.FirstOrDefaultAsync(x => x.TableReservationId == reservationId, ct);
+        if (r is null)
+            return Result<TableReservationDto>.Fail("not_found", "Reservation not found.");
+        if (r.Status is ReservationStatus.NoShow)
+            return Result<TableReservationDto>.Fail("conflict", "Cannot cancel a no-show reservation.");
+        if (r.Status is ReservationStatus.Cancelled)
+        {
+            // Ретрай шлюза после успешной отмены — отвечаем успехом с текущим состоянием.
+            return Result<TableReservationDto>.Ok(await LoadReservationDtoAsync(db, reservationId, ct));
+        }
+
+        var oldStatus = r.Status;   // для WS-пуша ReservationStatusChanged (confirmed|seated)
+        var now = DateTime.UtcNow;
+        r.Status = ReservationStatus.Cancelled;
+        r.EndedAt = now;
+        r.CancelReason = reason;
+        r.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+
+        var dto = await LoadReservationDtoAsync(db, reservationId, ct);
+        var table = await db.RestaurantTables.AsNoTracking()
+            .Where(t => t.RestaurantTableId == r.RestaurantTableId)
+            .Select(t => new { t.Number, t.Capacity })
+            .FirstAsync(ct);
+        var overview = await BuildTableOverviewAsync(db, r.RestaurantTableId, table.Number, table.Capacity, now, ct);
+        await notifier.NotifyTableStatusChangedAsync(table.Number, overview, now, ct);
+
+        // Message = старый статус брони (lowercase) — диспетчер кладёт его в old_status кадра.
+        return new Result<TableReservationDto>(dto, null, oldStatus.ToString().ToLowerInvariant());
+    }
+
+    // ---------- События заказов от шлюза (OrderEvent: онлайн-оплата/отмена) ----------
+
+    /// <summary>
+    /// Онлайн-оплата: заказ, оплаченный на сайте, закрывается на точке (Paid + ClosedAt).
+    /// Reimplemented (а не через OrderController.SetOrderStatus): матрица переходов контроллера
+    /// допускает только Served -> Paid (зал платит ПОСЛЕ обслуживания), онлайн-заказ предоплачен
+    /// ДО подачи — закрываем из любого живого статуса. Пуш статуса идёт через декоратор
+    /// нотификатора (outbox + WS OrderStatusChanged) — облако узнаёт сразу.
+    /// </summary>
+    public async Task<Result<OrderDto>> ApplyOrderPaidAsync(Guid orderId, long dedupeId, CancellationToken ct)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var notifier = scope.ServiceProvider.GetRequiredService<IOrderHubNotifier>();
+
+        if (await IsDuplicateAsync(db, InboxKinds.OrderEvent, dedupeId, ct))
+            return Result<OrderDto>.Fail("duplicate", "Event already applied");
+
+        var order = await db.Orders.Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.OrderId == orderId, ct);
+        if (order is null)
+        {
+            await MarkIncomingAsync(db, InboxKinds.OrderEvent, dedupeId, IncomingStatus.Rejected, "order not found", ct);
+            return Result<OrderDto>.Fail("not_found", "Order not found");
+        }
+        if (order.Status == OrderStatus.Paid)
+        {
+            await MarkIncomingAsync(db, InboxKinds.OrderEvent, dedupeId, IncomingStatus.Duplicate, "already paid", ct);
+            return Result<OrderDto>.Fail("duplicate", "Order already paid");
+        }
+        if (order.Status == OrderStatus.Cancelled)
+        {
+            await MarkIncomingAsync(db, InboxKinds.OrderEvent, dedupeId, IncomingStatus.Rejected, "order cancelled", ct);
+            return Result<OrderDto>.Fail("conflict", "Cannot pay a cancelled order");
+        }
+
+        var oldStatus = order.Status;
+        var now = DateTime.UtcNow;
+        order.Status = OrderStatus.Paid;
+        order.ClosedAt = now;
+        // Inbox-строка пишется ТЕМ ЖЕ SaveChanges — применение и фиксация идемпотентности атомарны.
+        db.IncomingUpdates.Add(new IncomingUpdate
+        {
+            UpdateId = dedupeId,
+            Kind = InboxKinds.OrderEvent,
+            ReceivedAt = now,
+            AppliedAt = now,
+            Status = IncomingStatus.Applied,
+            LastError = null
+        });
+        await db.SaveChangesAsync(ct);
+
+        var dto = await LoadFullAsync(db, orderId, ct);
+        await notifier.NotifyOrderStatusChangedAsync(orderId, oldStatus, OrderStatus.Paid, now, ct);
+        return Result<OrderDto>.Ok(dto);
+    }
+
+    /// <summary>
+    /// Отмена онлайн-заказа гостем: переиспользует OrderController.CancelOrder (та же логика
+    /// отмены позиций/пересчёта/нотификации), но с pre-check статуса, чтобы ретрай события
+    /// шлюза возвращал duplicate, а не конфликт.
+    /// </summary>
+    public async Task<Result<OrderDto>> CancelOrderForGatewayAsync(
+        Guid orderId, string? reason, long dedupeId, CancellationToken ct)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        if (await IsDuplicateAsync(db, InboxKinds.OrderEvent, dedupeId, ct))
+            return Result<OrderDto>.Fail("duplicate", "Event already applied");
+
+        var status = await db.Orders.AsNoTracking()
+            .Where(o => o.OrderId == orderId)
+            .Select(o => (OrderStatus?)o.Status)
+            .FirstOrDefaultAsync(ct);
+        if (status is null)
+        {
+            await MarkIncomingAsync(db, InboxKinds.OrderEvent, dedupeId, IncomingStatus.Rejected, "order not found", ct);
+            return Result<OrderDto>.Fail("not_found", "Order not found");
+        }
+        if (status == OrderStatus.Cancelled)
+        {
+            // Дубль не плодит вторую inbox-строку: применённая строка уже фиксирует ключ.
+            return Result<OrderDto>.Fail("duplicate", "Order already cancelled");
+        }
+        if (status == OrderStatus.Paid)
+        {
+            await MarkIncomingAsync(db, InboxKinds.OrderEvent, dedupeId, IncomingStatus.Rejected, "order paid", ct);
+            return Result<OrderDto>.Fail("conflict", "Cannot cancel a paid order");
+        }
+
+        // Тот же scoped AppDbContext: inbox-строка уедет одним SaveChanges с отменой.
+        db.IncomingUpdates.Add(new IncomingUpdate
+        {
+            UpdateId = dedupeId,
+            Kind = InboxKinds.OrderEvent,
+            ReceivedAt = DateTime.UtcNow,
+            AppliedAt = DateTime.UtcNow,
+            Status = IncomingStatus.Applied,
+            LastError = null
+        });
+
+        var c = scope.ServiceProvider.GetRequiredService<OrderController>();
+        var ar = await c.CancelOrder(orderId, new CancelRequest(reason), ct);
+        var u = Unwrap(ar);
+        return new Result<OrderDto>(u.Value, u.ErrorCode, u.Message);
+    }
+
+    // ---------- Мастер-данные от шлюза (MasterdataBatch: стоп-лист/цена/доступность) ----------
+
+    /// <summary>
+    /// Стоп-лист из облака. add=true — зеркалит StopListController.Add (upsert причины),
+    /// add=false — Remove (идемпотентно: нет строки => всё равно applied).
+    /// </summary>
+    public async Task<OpResult> ApplyStopListUpdateAsync(
+        Guid menuItemId, string? reason, bool add, long updateId, CancellationToken ct)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        if (await IsDuplicateAsync(db, InboxKinds.Masterdata, updateId, ct))
+            return OpResult.Fail("duplicate", "Update already applied");
+
+        if (add)
+        {
+            var dishExists = await db.Dishes.AsNoTracking().AnyAsync(d => d.DishId == menuItemId, ct);
+            if (!dishExists)
+            {
+                await MarkIncomingAsync(db, InboxKinds.Masterdata, updateId, IncomingStatus.Rejected, "dish not found", ct);
+                return OpResult.Fail("not_found", $"Dish {menuItemId} not found.");
+            }
+            var existing = await db.StopList.FirstOrDefaultAsync(s => s.MenuItemId == menuItemId, ct);
+            if (existing is null)
+                db.StopList.Add(new StopList
+                {
+                    MenuItemId = menuItemId,
+                    Reason = reason,
+                    CreatedAt = DateTime.UtcNow,
+                    CreatedBy = Guid.Empty, // облачное обновление — как ResolveUser() без заголовка
+                });
+            else if (reason is not null)
+                existing.Reason = reason;
+        }
+        else
+        {
+            var row = await db.StopList.FirstOrDefaultAsync(s => s.MenuItemId == menuItemId, ct);
+            if (row is not null) db.StopList.Remove(row);
+        }
+
+        db.IncomingUpdates.Add(new IncomingUpdate
+        {
+            UpdateId = updateId,
+            Kind = InboxKinds.Masterdata,
+            ReceivedAt = DateTime.UtcNow,
+            AppliedAt = DateTime.UtcNow,
+            Status = IncomingStatus.Applied,
+            LastError = null
+        });
+        await db.SaveChangesAsync(ct);
+        return OpResult.Ok();
+    }
+
+    /// <summary>Локальная цена блюда из облака (MenuOverride.LocalPrice; null = вернуться к BasePrice).</summary>
+    public async Task<OpResult> ApplyPriceOverrideAsync(
+        Guid dishId, decimal? localPrice, long updateId, CancellationToken ct)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        if (await IsDuplicateAsync(db, InboxKinds.Masterdata, updateId, ct))
+            return OpResult.Fail("duplicate", "Update already applied");
+
+        var dishExists = await db.Dishes.AsNoTracking().AnyAsync(d => d.DishId == dishId, ct);
+        if (!dishExists)
+        {
+            await MarkIncomingAsync(db, InboxKinds.Masterdata, updateId, IncomingStatus.Rejected, "dish not found", ct);
+            return OpResult.Fail("not_found", $"Dish {dishId} not found.");
+        }
+
+        var ov = await db.MenuOverrides.FirstOrDefaultAsync(o => o.DishId == dishId, ct);
+        if (ov is null)
+        {
+            if (localPrice is not null)
+                db.MenuOverrides.Add(new MenuOverride
+                {
+                    DishId = dishId,
+                    LocalPrice = localPrice,
+                    IsAvailable = true,
+                    Version = 1,
+                    UpdatedAt = DateTime.UtcNow
+                });
+        }
+        else
+        {
+            ov.LocalPrice = localPrice;
+            ov.Version++;
+            ov.UpdatedAt = DateTime.UtcNow;
+        }
+
+        db.IncomingUpdates.Add(new IncomingUpdate
+        {
+            UpdateId = updateId,
+            Kind = InboxKinds.Masterdata,
+            ReceivedAt = DateTime.UtcNow,
+            AppliedAt = DateTime.UtcNow,
+            Status = IncomingStatus.Applied,
+            LastError = null
+        });
+        await db.SaveChangesAsync(ct);
+        return OpResult.Ok();
+    }
+
+    /// <summary>Доступность блюда из облака (MenuOverride.IsAvailable).</summary>
+    public async Task<OpResult> ApplyAvailabilityOverrideAsync(
+        Guid dishId, bool isAvailable, long updateId, CancellationToken ct)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        if (await IsDuplicateAsync(db, InboxKinds.Masterdata, updateId, ct))
+            return OpResult.Fail("duplicate", "Update already applied");
+
+        var dishExists = await db.Dishes.AsNoTracking().AnyAsync(d => d.DishId == dishId, ct);
+        if (!dishExists)
+        {
+            await MarkIncomingAsync(db, InboxKinds.Masterdata, updateId, IncomingStatus.Rejected, "dish not found", ct);
+            return OpResult.Fail("not_found", $"Dish {dishId} not found.");
+        }
+
+        var ov = await db.MenuOverrides.FirstOrDefaultAsync(o => o.DishId == dishId, ct);
+        if (ov is null)
+            db.MenuOverrides.Add(new MenuOverride
+            {
+                DishId = dishId,
+                LocalPrice = null,
+                IsAvailable = isAvailable,
+                Version = 1,
+                UpdatedAt = DateTime.UtcNow
+            });
+        else
+        {
+            ov.IsAvailable = isAvailable;
+            ov.Version++;
+            ov.UpdatedAt = DateTime.UtcNow;
+        }
+
+        db.IncomingUpdates.Add(new IncomingUpdate
+        {
+            UpdateId = updateId,
+            Kind = InboxKinds.Masterdata,
+            ReceivedAt = DateTime.UtcNow,
+            AppliedAt = DateTime.UtcNow,
+            Status = IncomingStatus.Applied,
+            LastError = null
+        });
+        await db.SaveChangesAsync(ct);
+        return OpResult.Ok();
+    }
+
+    // ---------- Inbox (идемпотентность входящих) ----------
+
+    /// <summary>FNV-1a 64 — стабильный dedupe-ключ из строкового event_id шлюза.</summary>
+    public static long StableDedupeId(string s)
+    {
+        unchecked
+        {
+            ulong h = 14695981039346656037UL;
+            foreach (var b in System.Text.Encoding.UTF8.GetBytes(s))
+            {
+                h ^= b;
+                h *= 1099511628211UL;
+            }
+            return (long)h;
+        }
+    }
+
+    private static async Task<bool> IsDuplicateAsync(AppDbContext db, string kind, long updateId, CancellationToken ct)
+        => await db.IncomingUpdates.AsNoTracking()
+            .AnyAsync(x => x.Kind == kind && x.UpdateId == updateId, ct);
+
+    private static async Task MarkIncomingAsync(
+        AppDbContext db, string kind, long updateId, string status, string? error, CancellationToken ct)
+    {
+        db.IncomingUpdates.Add(new IncomingUpdate
+        {
+            UpdateId = updateId,
+            Kind = kind,
+            ReceivedAt = DateTime.UtcNow,
+            AppliedAt = DateTime.UtcNow,
+            Status = status,
+            LastError = error
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    // ---------- Outbox ----------
 
     public async Task EnqueueOutboxAsync(string type, string dataJson, CancellationToken ct)
     {
@@ -202,8 +619,55 @@ public sealed class LocalApi
         });
         await db.SaveChangesAsync(ct);
     }
-    private static async Task<OrderDto?> LoadFullAsync(AppDbContext db, Guid orderId, CancellationToken ct)
-        => await db.Orders.AsNoTracking()
+
+    // ---------- хелперы (для CreateOnlineOrder) ----------
+
+    // ---------- helpers (для CreateOnlineOrder и booking-WS-пути) ----------
+
+    /// <summary>Бронь по id — простая проекция (зеркало LoadReservationAsync контроллера).</summary>
+    private static async Task<TableReservationDto?> LoadReservationDtoAsync(
+        AppDbContext db, Guid reservationId, CancellationToken ct)
+        => await db.TableReservations.AsNoTracking()
+            .Where(r => r.TableReservationId == reservationId)
+            .Select(r => new TableReservationDto(
+                r.TableReservationId, r.RestaurantTableId,
+                r.Table!.Number, r.Table!.Capacity,
+                r.StartsAt, r.EndsAt, r.DurationMinutes, r.Status,
+                r.GuestName, r.GuestCount, r.Phone, r.Notes, r.OperationId,
+                r.CreatedAt, r.UpdatedAt, r.EndedAt, r.CancelReason))
+            .FirstOrDefaultAsync(ct);
+
+    /// <summary>
+    /// Обзор стола ДВУМЯ простыми запросами (стол + активная бронь) — вместо коррелированного
+    /// подзапроса BuildOverviewAsync контроллера (EF транслирует его в APPLY). Та же семантика:
+    /// активна Confirmed/Seated бронь с StartsAt &lt;= moment &lt; EndsAt.
+    /// </summary>
+    private static async Task<TableOverviewDto> BuildTableOverviewAsync(
+        AppDbContext db, Guid restaurantTableId, string number, int capacity, DateTime moment, CancellationToken ct)
+    {
+        var active = await db.TableReservations.AsNoTracking()
+            .Where(r => r.RestaurantTableId == restaurantTableId
+                && (r.Status == ReservationStatus.Confirmed || r.Status == ReservationStatus.Seated)
+                && r.StartsAt <= moment && moment < r.EndsAt)
+            .OrderBy(r => r.StartsAt)
+            .Select(r => new TableReservationDto(
+                r.TableReservationId, r.RestaurantTableId,
+                number, capacity,
+                r.StartsAt, r.EndsAt, r.DurationMinutes, r.Status,
+                r.GuestName, r.GuestCount, r.Phone, r.Notes, r.OperationId,
+                r.CreatedAt, r.UpdatedAt, r.EndedAt, r.CancelReason))
+            .FirstOrDefaultAsync(ct);
+
+        var occupancy = active?.Status switch
+        {
+            ReservationStatus.Seated => TableOccupancy.Seated,
+            ReservationStatus.Confirmed => TableOccupancy.Reserved,
+            _ => TableOccupancy.Free,
+        };
+        return new TableOverviewDto(number, capacity, occupancy, active);
+    }
+
+    private static async Task<OrderDto?> LoadFullAsync(AppDbContext db, Guid orderId, CancellationToken ct) => await db.Orders.AsNoTracking()
             .Where(o => o.OrderId == orderId)
             .Select(o => new OrderDto(
                 o.OrderId, o.Number,
@@ -249,6 +713,8 @@ public sealed class LocalApi
 
     private sealed record DishSnapshot(string Name, short StationId, decimal UnitPrice, bool IsAvailable);
 
+    // ---------- ActionResult unwrap ----------
+
     private static Unwrapped<T> Unwrap<T>(ActionResult<T> ar) where T : class
     {
         // ActionResult<T>: если Result задан — результат; иначе Value (неявный возврат DTO).
@@ -293,5 +759,28 @@ public sealed record Result<T>(T? Value, string? ErrorCode, string? Message)
 {
     public bool Success => ErrorCode is null;
     public static Result<T> Ok(T value) => new(value, null, null);
-    public static Result<T> Fail(string code, string message) => new(default!, code, message);
+    public static Result<T> Fail(string code, string message) => new(default, code, message);
+}
+
+/// <summary>Результат операции без значения (masterdata-применения и т.п.).</summary>
+public sealed record OpResult(string? ErrorCode, string? Message)
+{
+    public bool Success => ErrorCode is null;
+    public static OpResult Ok() => new(null, null);
+    public static OpResult Fail(string code, string message) => new(code, message);
+}
+
+/// <summary>Ключи идемпотентности входящих событий/обновлений (IncomingUpdates.Kind).</summary>
+public static class InboxKinds
+{
+    public const string OrderEvent = "order_event";
+    public const string Masterdata = "masterdata";
+}
+
+/// <summary>Статусы строк inbox (IncomingUpdates.Status).</summary>
+public static class IncomingStatus
+{
+    public const string Applied = "applied";
+    public const string Duplicate = "duplicate";
+    public const string Rejected = "rejected";
 }

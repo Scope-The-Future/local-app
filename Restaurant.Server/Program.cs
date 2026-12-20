@@ -14,11 +14,12 @@ builder.Services.AddDbContext<AppDbContext>(opt =>
     opt.UseNpgsql(builder.Configuration.GetConnectionString("PostgresConnection")!));
 
 builder.Services.AddControllers()
-    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
+    .AddControllersAsServices();
 
 builder.Services.AddSignalR();
 
-builder.Services.AddSingleton<IOrderHubNotifier, OrderHubNotifier>();
+builder.Services.AddSingleton<OrderHubNotifier>();
 builder.Services.AddSingleton<IOrderHubNotifier>(sp =>
     new OrderHubNotifierWithSync(
         sp.GetRequiredService<OrderHubNotifier>(),
@@ -32,6 +33,7 @@ builder.Services.AddSingleton<IBookingHubNotifier>(sp =>
     new BookingHubNotifierWithSync(
         sp.GetRequiredService<BookingHubNotifier>(),
         sp.GetRequiredService<IServiceScopeFactory>(),
+        sp.GetRequiredService<GatewayConnection>(),
         sp.GetRequiredService<ILogger<BookingHubNotifierWithSync>>()));
 
 builder.Services.AddSingleton<IDishImageStore, LocalDishImageStore>();

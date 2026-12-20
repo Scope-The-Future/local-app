@@ -1,9 +1,13 @@
-﻿using Restaurant.Contracts.Bookings.DTO;
+﻿using Microsoft.EntityFrameworkCore;
+using Restaurant.Contracts.Bookings.DTO;
 using Restaurant.Domain;
+using Restaurant.Gateway.V1;
 using Restaurant.Infrastructure.Persistence;
 using Restaurant.Server.Hubs;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
+using OutboxEvent = Restaurant.Domain.OutboxEvent;
 
 namespace Restaurant.Server.Sync;
 
@@ -11,6 +15,7 @@ public sealed class BookingHubNotifierWithSync : IBookingHubNotifier
 {
     private readonly IBookingHubNotifier _inner;
     private readonly IServiceScopeFactory _scopes;
+    private readonly GatewayConnection _ws;
     private readonly ILogger<BookingHubNotifierWithSync> _log;
 
     private static readonly JsonSerializerOptions Json = new()
@@ -23,10 +28,12 @@ public sealed class BookingHubNotifierWithSync : IBookingHubNotifier
     public BookingHubNotifierWithSync(
         IBookingHubNotifier inner,
         IServiceScopeFactory scopes,
+        GatewayConnection ws,
         ILogger<BookingHubNotifierWithSync> log)
     {
         _inner = inner;
         _scopes = scopes;
+        _ws = ws;
         _log = log;
     }
 
@@ -36,7 +43,7 @@ public sealed class BookingHubNotifierWithSync : IBookingHubNotifier
     {
         await _inner.NotifyTableStatusChangedAsync(tableNumber, table, atUtc, ct);
 
-        // Состояние стола/брони сменилось — облако должно узнать (статус бронирования).
+        // 1) Дубль в облако через outbox (каноничная доставка).
         var data = new
         {
             table_number = tableNumber,
@@ -46,6 +53,9 @@ public sealed class BookingHubNotifierWithSync : IBookingHubNotifier
             at = FormatUtc(atUtc)
         };
         await EnqueueOutboxAsync("reservation.status_changed", data, ct);
+
+        // 2) Low-latency WS-пуш состояния стола (карта стола на сайте).
+        await PushTableStatusChangedAsync(tableNumber, table, atUtc, ct);
     }
 
     public Task NotifyTableCreatedAsync(
@@ -62,6 +72,45 @@ public sealed class BookingHubNotifierWithSync : IBookingHubNotifier
         string tableNumber, TableOverviewDto table, DateTime atUtc,
         CancellationToken ct = default)
         => _inner.NotifyTableCapacityChangedAsync(tableNumber, table, atUtc, ct);
+
+    // ---------- хелперы ----------
+
+    // WS-пуш состояния стола шлюзу. Отказ пуша НЕ валит локальную нотификацию — durability
+    // гарантирует outbox-событие выше.
+    private async Task PushTableStatusChangedAsync(
+        string tableNumber, TableOverviewDto table, DateTime atUtc, CancellationToken ct)
+    {
+        try
+        {
+            var pointId = await LoadPointIdAsync(ct);
+            if (pointId is null) return;
+
+            await _ws.SendFrameAsync(new Frame
+            {
+                TableStatusChanged = new TableStatusChanged
+                {
+                    EventId = Guid.CreateVersion7().ToString(),
+                    TableNumber = tableNumber,
+                    Occupancy = table.Occupancy.ToString().ToLowerInvariant(),
+                    ActiveReservationId = table.ActiveReservation?.ReservationId.ToString() ?? "",
+                    ActiveReservationStatus = table.ActiveReservation?.Status.ToString().ToLowerInvariant() ?? "",
+                    AtUnixMs = new DateTimeOffset(atUtc, TimeSpan.Zero).ToUnixTimeMilliseconds(),
+                    PointId = pointId.ToString()
+                }
+            }, ct);
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "WS push TableStatusChanged failed (outbox covers durability)");
+        }
+    }
+
+    private async Task<Guid?> LoadPointIdAsync(CancellationToken ct)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.Points.AsNoTracking().Select(p => (Guid?)p.PointId).FirstOrDefaultAsync(ct);
+    }
 
     private async Task EnqueueOutboxAsync(string type, object data, CancellationToken ct)
     {

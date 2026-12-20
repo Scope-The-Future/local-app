@@ -16,6 +16,8 @@ public sealed class GatewayConnection : BackgroundService
     private readonly ILogger<GatewayConnection> _log;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
+    // Диспетчер НЕ в конструкторе — иначе цикл GatewayConnection -> SyncRequestDispatcher
+    // -> GatewayConnection. Разрешаем лениво из скопа на каждый кадр (singleton, дёшево).
     private ClientWebSocket? _ws;
 
     public GatewayConnection(
@@ -101,6 +103,7 @@ public sealed class GatewayConnection : BackgroundService
         await ws.ConnectAsync(new Uri(cfg.GatewayWsUrl!), ct);
         _log.LogInformation("WS connected to {Url}", cfg.GatewayWsUrl);
 
+        // 1. Handshake: hello в течение 10 сек, ждём hello_ok. protocol_version = 2.
         await SendFrameInternalAsync(new Frame
         {
             Hello = new Hello
@@ -150,6 +153,7 @@ public sealed class GatewayConnection : BackgroundService
         _log.LogInformation("Handshake OK: server_time={ServerTime}, heartbeat={Hb}s",
             serverTime, heartbeat.TotalSeconds);
 
+        // 2. Рабочий цикл. Шлюз шлёт ping — отвечаем pong; бизнес-кадры — в диспетчер.
         while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
         {
             using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -215,6 +219,7 @@ public sealed class GatewayConnection : BackgroundService
             case Frame.BodyOneofCase.GetReservationStatus:
             case Frame.BodyOneofCase.PlaceOnlineOrder:
             case Frame.BodyOneofCase.PlaceReservation:
+            case Frame.BodyOneofCase.CancelReservation:
             case Frame.BodyOneofCase.GetTablesAvailability:
             case Frame.BodyOneofCase.OrderEvent:
             case Frame.BodyOneofCase.MasterdataBatch:

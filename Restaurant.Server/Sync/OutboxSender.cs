@@ -8,6 +8,8 @@ using Restaurant.Domain;
 using Restaurant.Gateway.V1;
 using Restaurant.Infrastructure.Persistence;
 
+using OutboxEvent = Restaurant.Domain.OutboxEvent;
+
 namespace Restaurant.Server.Sync;
 
 public sealed class OutboxSender : BackgroundService
@@ -179,7 +181,7 @@ public sealed class OutboxSender : BackgroundService
     }
 
     private async Task HandleHttpErrorAsync(
-        List<Domain.OutboxEvent> batch,
+        List<OutboxEvent> batch,
         System.Net.HttpStatusCode status,
         string errBody,
         AppDbContext db,
@@ -224,7 +226,7 @@ public sealed class OutboxSender : BackgroundService
         _state.SetLastSendError($"{code}:{extractErrCode}");
     }
 
-    private static void ScheduleRetry(List<Domain.OutboxEvent> batch, string reason)
+    private static void ScheduleRetry(List<OutboxEvent> batch, string reason)
     {
         var delay = RetryDelay(batch.Max(e => e.Attempts));
         var next = DateTime.UtcNow + delay;
