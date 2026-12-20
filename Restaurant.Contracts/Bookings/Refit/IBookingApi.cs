@@ -49,4 +49,19 @@ public interface IBookingApi
     [Post("/api/reservations/{reservationId}/status")]
     Task<ApiResponse<TableReservationDto>> SetStatusAsync(
         Guid reservationId, [Body] SetReservationStatusRequest request, CancellationToken ct = default);
+
+    // POST /api/tables — создать стол (номер + вместимость). Idempotent по OperationId.
+    [Post("/api/tables")]
+    Task<ApiResponse<TableOverviewDto>> CreateTableAsync(
+        [Body] CreateTableRequest request, CancellationToken ct = default);
+
+    // DELETE /api/tables/{tableNumber} — удалить стол (нельзя с активными бронями → 409).
+    [Delete("/api/tables/{tableNumber}")]
+    Task<IApiResponse> DeleteTableAsync(
+        string tableNumber, CancellationToken ct = default);
+
+    // PATCH /api/tables/{tableNumber}/capacity — изменить вместимость стола.
+    [Patch("/api/tables/{tableNumber}/capacity")]
+    Task<ApiResponse<TableOverviewDto>> UpdateTableCapacityAsync(
+        string tableNumber, [Body] UpdateTableCapacityRequest request, CancellationToken ct = default);
 }

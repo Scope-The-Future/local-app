@@ -55,4 +55,31 @@ public sealed partial class TablesViewModel : ObservableObject
     {
         if (row?.ActiveReservationId is { } id) await Booking.CancelAsync(id, "Отмена на стойке");
     }
+
+    /// <summary>
+    /// Кнопка «Добавить стол» (внизу страницы)
+    /// </summary>
+    [RelayCommand]
+    private async Task CreateTableAsync()
+    {
+        if (Application.Current?.MainPage is not { } page) return;
+
+        var number = await page.DisplayPromptAsync(
+            "Новый стол", "Номер (до 16 символов)", accept: "Далее", cancel: "Отмена",
+            maxLength: 16, keyboard: Keyboard.Text);
+        if (string.IsNullOrWhiteSpace(number)) return;
+        number = number.Trim();
+
+        var capacityStr = await page.DisplayPromptAsync(
+            "Новый стол", $"Вместимость для «{number}» (1–64)", accept: "Создать", cancel: "Отмена",
+            keyboard: Keyboard.Numeric);
+        if (string.IsNullOrWhiteSpace(capacityStr)) return;
+        if (!int.TryParse(capacityStr.Trim(), out var capacity) || capacity < 1 || capacity > 64)
+        {
+            await page.DisplayAlertAsync("Ошибка", "Вместимость — целое от 1 до 64.", "Понятно");
+            return;
+        }
+
+        await Booking.CreateTableAsync(number, capacity);
+    }
 }

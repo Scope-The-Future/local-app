@@ -18,6 +18,10 @@ builder.Services.AddControllers()
 
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<IOrderHubNotifier, OrderHubNotifier>();
+builder.Services.AddSingleton<IBookingHubNotifier, BookingHubNotifier>();
+
+builder.Services.AddSingleton<IDishImageStore, LocalDishImageStore>();
+
 
 builder.Services.AddCors(o => o.AddPolicy("HubClient", b =>
     b.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
@@ -38,6 +42,8 @@ builder.Services.AddHttpClient("fleet", c =>
     c.Timeout = TimeSpan.FromSeconds(
         builder.Configuration.GetValue<int>($"{SyncOptions.SectionName}:HttpTimeoutSec", 30));
 });
+
+
 
 builder.Services.AddSingleton<SyncState>();
 builder.Services.AddSingleton<GatewayConnection>();
@@ -95,5 +101,6 @@ for (int attempt = 0; ; attempt++)
 
 app.MapControllers();
 app.MapHub<OrderHub>("/hubs/orders");
+app.MapHub<BookingHub>("/hubs/tables");
 
 app.Run();

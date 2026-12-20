@@ -1,0 +1,70 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.HostApp.ViewModels"
+             xmlns:models="clr-namespace:Restaurant.Mobile.HostApp.Models"
+             x:Class="Restaurant.Mobile.HostApp.Views.ChartsPage"
+             x:DataType="vm:ChartsViewModel"
+             BackgroundColor="#F9FAFB"
+             Title="Графики">
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <Grid Grid.Row="0" Padding="12,10" ColumnDefinitions="*,Auto" ColumnSpacing="10" BackgroundColor="White">
+            <VerticalStackLayout Grid.Column="0" Spacing="0" VerticalOptions="Center">
+                <Label Text="Занятость столов" FontSize="18" FontAttributes="Bold" TextColor="#111827" />
+                <Label Text="{Binding PeriodLabel}" FontSize="12" TextColor="#6B7280" />
+            </VerticalStackLayout>
+            <Button Grid.Column="1" Text="Обновить" Command="{Binding RefreshCommand}"
+                    BackgroundColor="#F3F4F6" TextColor="#374151" FontSize="12"
+                    Padding="14,6" CornerRadius="6" />
+        </Grid>
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Padding="12,8" Spacing="12">
+                <Border Padding="10,6" Stroke="#FECACA" StrokeThickness="1" StrokeShape="RoundRectangle 6"
+                        BackgroundColor="#FEF2F2" IsVisible="{Binding HasError}">
+                    <Label Text="{Binding ErrorMessage}" FontSize="12" TextColor="#B91C1C" />
+                </Border>
+
+                <Border Padding="14,12" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1"
+                        StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="Сейчас на доске" FontSize="15" FontAttributes="Bold" TextColor="#111827" />
+                        <GraphicsView x:Name="DonutView" HeightRequest="200" HorizontalOptions="Fill" />
+                        <CollectionView ItemsSource="{Binding Segments}" SelectionMode="None">
+                            <CollectionView.ItemsLayout>
+                                <LinearItemsLayout Orientation="Vertical" />
+                            </CollectionView.ItemsLayout>
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="models:OccupancySegment">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="2,3">
+                                        <Border Grid.Column="0" StrokeShape="RoundRectangle 3"
+                                                BackgroundColor="{Binding Color}" WidthRequest="12" HeightRequest="12" />
+                                        <Label Grid.Column="1" Text="{Binding Label}" FontSize="13" TextColor="#374151" VerticalOptions="Center" />
+                                        <Label Grid.Column="2" Text="{Binding Display, StringFormat='{0} ст.'}"
+                                               FontSize="13" FontAttributes="Bold" TextColor="#111827" VerticalOptions="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Padding="14,12" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1"
+                        StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Занятость по часам (сегодня)" FontSize="15" FontAttributes="Bold" TextColor="#111827" />
+                        <Label Text="Пиковое число одновременно занятых столей в каждом часу"
+                               FontSize="11" TextColor="#9CA3AF" />
+                        <GraphicsView x:Name="BarsView" HeightRequest="180" HorizontalOptions="Fill" />
+                    </VerticalStackLayout>
+                </Border>
+
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <ActivityIndicator Grid.Row="2" HeightRequest="36"
+                           IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Color="#2563EB" />
+
+    </Grid>
+</ContentPage>

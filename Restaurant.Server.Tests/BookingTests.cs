@@ -16,13 +16,17 @@ public static class BookingTestIds
 
 /// <summary>
 /// System-Under-Test для booking-сервиса: свежая SQLite-БД (<see cref="SqliteTestDb"/>, реальная
-/// AppDbContext поверх :memory:) + BookingController. Дополнительно сеем столы Table1/2/3 (Table5
-/// уже в SeedReference). Брони для сценария сеем напрямую в throwaway-контексте (см. <see cref="SeedReservation"/>),
-/// контроллер работает со свежим трекером — как в Sut для заказов.
+/// AppDbContext поверх :memory:) + recording-нотификатор хаба столов + BookingController. Дополнительно
+/// сеем столы Table1/2/3 (Table5 уже в SeedReference). Брони для сценария сеем напрямую в throwaway-
+/// контексте (см. <see cref="SeedReservation"/>), контроллер работает со свежим трекером — как в Sut
+/// для заказов. Notifier-шпион (<see cref="FakeBookingHubClient"/>) позволяет тестам проверять, что
+/// после Reserve/Cancel/SetStatus/CreateTable/DeleteTable/UpdateCapacity пушится нужное событие хаба.
 /// </summary>
 public sealed class BookingSut : IDisposable
 {
     public SqliteTestDb Db { get; }
+    public FakeBookingHubClient Client { get; }
+    public RecordingBookingNotifier Notifier { get; }
     public BookingController Controller { get; }
 
     public BookingSut()
@@ -36,7 +40,9 @@ public sealed class BookingSut : IDisposable
                 new RestaurantTable { RestaurantTableId = BookingTestIds.Table3, Number = "3", Capacity = 6 });
             seed.SaveChanges();
         }
-        Controller = new BookingController(Db.Db);
+        Client = new FakeBookingHubClient();
+        Notifier = new RecordingBookingNotifier(Client);
+        Controller = new BookingController(Db.Db, Notifier);
     }
 
     public void Dispose() => Db.Dispose();
@@ -109,7 +115,7 @@ public class BookingTests
     public async Task Reserve_AboveMaxDuration_Returns400()
     {
         using var sut = new BookingSut();
-        var req = new CreateReservationRequest(Guid.NewGuid(), DateTime.UtcNow.AddMinutes(30), 900); // 5h > 4h
+        var req = new CreateReservationRequest(Guid.NewGuid(), DateTime.UtcNow.AddMinutes(30), 300); // 5h > 4h
         var result = await sut.Controller.Reserve("1", req, default);
         Assert.Equal(400, result.Status());
     }
@@ -505,6 +511,200 @@ public class BookingTests
     {
         using var sut = new BookingSut();
         var result = await sut.Controller.GetReservation(Guid.NewGuid(), default);
+        Assert.Equal(404, result.Status());
+    }
+}
+
+/// <summary>
+/// Тесты пуша событий хаба столов: после Reserve/Cancel/SetStatus контроллер должен слать
+/// TableStatusChanged с актуальным обзором стола. Идемпотентный повтор статуса (без перехода) —
+/// НЕ должен пушить (состояние не изменилось). CreateTable/DeleteTable/UpdateCapacity — отдельные события.
+/// </summary>
+public class BookingHubTests
+{
+    [Fact]
+    public async Task Reserve_PushesTableStatusChanged()
+    {
+        using var sut = new BookingSut();
+        var start = DateTime.UtcNow.AddMinutes(30);
+        var req = new CreateReservationRequest(Guid.NewGuid(), start, 90, GuestName: "Иванов", GuestCount: 2);
+
+        await sut.Controller.Reserve("1", req, default);
+
+        var e = Assert.Single(sut.Client.StatusChanged);
+        Assert.Equal("1", e.TableNumber);
+        Assert.Equal(TableOccupancy.Reserved, e.Table.Occupancy);
+        Assert.NotNull(e.Table.ActiveReservation);
+    }
+
+    [Fact]
+    public async Task Cancel_PushesTableStatusChanged_FreeAfterCancel()
+    {
+        using var sut = new BookingSut();
+        var r = sut.SeedReservation(BookingTestIds.Table1, DateTime.UtcNow.AddMinutes(30), 90);
+
+        await sut.Controller.Cancel(r.TableReservationId, new CancelReservationRequest(), default);
+
+        var e = Assert.Single(sut.Client.StatusChanged);
+        Assert.Equal("1", e.TableNumber);
+        Assert.Equal(TableOccupancy.Free, e.Table.Occupancy);
+        Assert.Null(e.Table.ActiveReservation);
+    }
+
+    [Fact]
+    public async Task Status_Seated_PushesTableStatusChanged_Seated()
+    {
+        using var sut = new BookingSut();
+        var r = sut.SeedReservation(BookingTestIds.Table1, DateTime.UtcNow.AddMinutes(30), 90);
+
+        await sut.Controller.SetStatus(r.TableReservationId, new SetReservationStatusRequest(ReservationStatus.Seated), default);
+
+        var e = Assert.Single(sut.Client.StatusChanged);
+        Assert.Equal("1", e.TableNumber);
+        Assert.Equal(TableOccupancy.Seated, e.Table.Occupancy);
+    }
+
+    [Fact]
+    public async Task Status_IdempotentRepeat_DoesNotPush()
+    {
+        using var sut = new BookingSut();
+        var r = sut.SeedReservation(BookingTestIds.Table1, DateTime.UtcNow.AddMinutes(30), 90, ReservationStatus.Confirmed);
+
+        var result = await sut.Controller.SetStatus(r.TableReservationId, new SetReservationStatusRequest(ReservationStatus.Confirmed), default);
+
+        Assert.Equal(200, result.Status());
+        Assert.Equal(0, sut.Client.TotalNotifications); // состояние не сменилось — пуша нет
+    }
+
+    [Fact]
+    public async Task Status_Conflict_NoPush()
+    {
+        using var sut = new BookingSut();
+        var r = sut.SeedReservation(BookingTestIds.Table1, DateTime.UtcNow.AddMinutes(30), 90, ReservationStatus.Completed);
+
+        var result = await sut.Controller.SetStatus(r.TableReservationId, new SetReservationStatusRequest(ReservationStatus.Confirmed), default);
+        Assert.Equal(409, result.Status());
+        Assert.Equal(0, sut.Client.TotalNotifications);
+    }
+}
+
+/// <summary>
+/// Тесты управления столами: создание (POST /api/tables), удаление (DELETE), смена вместимости (PATCH).
+/// Создание идемпотентно по номеру (повтор => 200 + тот же стол). Удаление блокируется активной/будущей
+/// бронью. Смена вместимости блокируется, если у активной брони гостей больше новой вместимости.
+/// </summary>
+public class TableManagementTests
+{
+    [Fact]
+    public async Task CreateTable_HappyPath_Returns201_Free_PushesCreated()
+    {
+        using var sut = new BookingSut();
+        var req = new CreateTableRequest(Guid.NewGuid(), "9", 4);
+
+        var result = await sut.Controller.CreateTable(req, default);
+
+        Assert.Equal(201, result.Status());
+        var dto = result.Get<TableOverviewDto>();
+        Assert.Equal("9", dto.TableNumber);
+        Assert.Equal(4, dto.Capacity);
+        Assert.Equal(TableOccupancy.Free, dto.Occupancy);
+        var e = Assert.Single(sut.Client.Created);
+        Assert.Equal("9", e.TableNumber);
+        Assert.Equal(4, e.Table.Capacity);
+    }
+
+    [Fact]
+    public async Task CreateTable_RepeatNumber_Returns200_Existing_NoSecondPush()
+    {
+        using var sut = new BookingSut();
+        var req = new CreateTableRequest(Guid.NewGuid(), "9", 4);
+        await sut.Controller.CreateTable(req, default);
+        sut.Client.Clear();
+
+        // Повтор того же номера — вернётся существующий стол (200), без нового пуша.
+        var second = await sut.Controller.CreateTable(new CreateTableRequest(Guid.NewGuid(), "9", 4), default);
+        Assert.Equal(200, second.Status());
+        Assert.Equal("9", second.Get<TableOverviewDto>().TableNumber);
+        Assert.Equal(0, sut.Client.TotalNotifications);
+    }
+
+    [Fact]
+    public async Task CreateTable_InvalidCapacity_Returns400()
+    {
+        using var sut = new BookingSut();
+        var result = await sut.Controller.CreateTable(new CreateTableRequest(Guid.NewGuid(), "9", 0), default);
+        Assert.Equal(400, result.Status());
+    }
+
+    [Fact]
+    public async Task CreateTable_EmptyNumber_Returns400()
+    {
+        using var sut = new BookingSut();
+        var result = await sut.Controller.CreateTable(new CreateTableRequest(Guid.NewGuid(), "  ", 4), default);
+        Assert.Equal(400, result.Status());
+    }
+
+    [Fact]
+    public async Task DeleteTable_Free_Returns204_PushesDeleted()
+    {
+        using var sut = new BookingSut();
+        var result = await sut.Controller.DeleteTable("3", default); // Table3 — свободен
+
+        Assert.Equal(204, result.Status());
+        var e = Assert.Single(sut.Client.Deleted);
+        Assert.Equal("3", e.TableNumber);
+    }
+
+    [Fact]
+    public async Task DeleteTable_WithFutureReservation_Returns409_NoPush()
+    {
+        using var sut = new BookingSut();
+        sut.SeedReservation(BookingTestIds.Table1, DateTime.UtcNow.AddMinutes(60), 90); // будущая Confirmed
+
+        var result = await sut.Controller.DeleteTable("1", default);
+        Assert.Equal(409, result.Status());
+        Assert.Equal(0, sut.Client.TotalNotifications);
+    }
+
+    [Fact]
+    public async Task DeleteTable_NotFound_Returns404()
+    {
+        using var sut = new BookingSut();
+        var result = await sut.Controller.DeleteTable("999", default);
+        Assert.Equal(404, result.Status());
+    }
+
+    [Fact]
+    public async Task UpdateCapacity_HappyPath_Returns200_PushesCapacityChanged()
+    {
+        using var sut = new BookingSut();
+        var result = await sut.Controller.UpdateTableCapacity("3", new UpdateTableCapacityRequest(8), default);
+
+        Assert.Equal(200, result.Status());
+        Assert.Equal(8, result.Get<TableOverviewDto>().Capacity);
+        var e = Assert.Single(sut.Client.CapacityChanged);
+        Assert.Equal("3", e.TableNumber);
+        Assert.Equal(8, e.Table.Capacity);
+    }
+
+    [Fact]
+    public async Task UpdateCapacity_BelowActiveGuestCount_Returns409_NoPush()
+    {
+        using var sut = new BookingSut();
+        // Table2 cap 4, активная бронь с 4 гостями.
+        sut.SeedReservation(BookingTestIds.Table2, DateTime.UtcNow.AddMinutes(-10), 90,
+            ReservationStatus.Seated, guestCount: 4);
+
+        var result = await sut.Controller.UpdateTableCapacity("2", new UpdateTableCapacityRequest(2), default);
+        Assert.Equal(409, result.Status());
+        Assert.Equal(0, sut.Client.TotalNotifications);
+    }
+
+    [Fact]
+    public async Task UpdateCapacity_NotFound_Returns404()
+    {
+        using var sut = new BookingSut();
+        var result = await sut.Controller.UpdateTableCapacity("999", new UpdateTableCapacityRequest(4), default);
         Assert.Equal(404, result.Status());
     }
 }

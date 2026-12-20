@@ -1,5 +1,4 @@
-﻿using Microsoft.Extensions.DependencyInjection;
-using Restaurant.Client.Discovery;
+﻿using Restaurant.Client.Discovery;
 
 namespace Restaurant.Mobile.HostApp;
 

@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Restaurant.Contracts.Bookings.DTO;
+using Restaurant.Contracts.Bookings.Hubs;
+using Restaurant.Contracts.Bookings.Hubs.Events;
 using Restaurant.Contracts.Orders.DTO;
 using Restaurant.Contracts.Orders.Hubs;
 using Restaurant.Contracts.Orders.Hubs.Events;
@@ -143,6 +146,54 @@ public sealed class RecordingNotifier : IOrderHubNotifier
     { Client.OrderCancelled(new OrderCancelledEvent(orderId, order, reason, atUtc)); return Task.CompletedTask; }
 }
 
+/// <summary>
+/// Моделированное клиентское приложение хаба столов: реализует IBookingHubClient и записывает все
+/// полученные события (как это делали бы .On-обработчики реального клиента хаба — хоста/дисплея).
+/// </summary>
+public sealed class FakeBookingHubClient : IBookingHubClient
+{
+    public List<TableStatusChangedEvent> StatusChanged { get; } = new();
+    public List<TableCreatedEvent> Created { get; } = new();
+    public List<TableDeletedEvent> Deleted { get; } = new();
+    public List<TableCapacityChangedEvent> CapacityChanged { get; } = new();
+
+    public int TotalNotifications =>
+        StatusChanged.Count + Created.Count + Deleted.Count + CapacityChanged.Count;
+    public bool AnyNotifications => TotalNotifications > 0;
+    public void Clear()
+    {
+        StatusChanged.Clear(); Created.Clear(); Deleted.Clear(); CapacityChanged.Clear();
+    }
+
+    public Task TableStatusChanged(TableStatusChangedEvent e) { StatusChanged.Add(e); return Task.CompletedTask; }
+    public Task TableCreated(TableCreatedEvent e) { Created.Add(e); return Task.CompletedTask; }
+    public Task TableDeleted(TableDeletedEvent e) { Deleted.Add(e); return Task.CompletedTask; }
+    public Task TableCapacityChanged(TableCapacityChangedEvent e) { CapacityChanged.Add(e); return Task.CompletedTask; }
+}
+
+/// <summary>
+/// IBookingHubNotifier-шпион: контроллер зовёт его Notify-методы, а он строит те же event-объекты,
+/// что и реальный BookingHubNotifier, и диспатчит их в FakeBookingHubClient. Так в одном месте —
+/// и «контроллер попросил пушнуть», и «клиент получил».
+/// </summary>
+public sealed class RecordingBookingNotifier : IBookingHubNotifier
+{
+    public FakeBookingHubClient Client { get; }
+    public RecordingBookingNotifier(FakeBookingHubClient client) => Client = client;
+
+    public Task NotifyTableStatusChangedAsync(string tableNumber, TableOverviewDto table, DateTime atUtc, CancellationToken ct = default)
+    { Client.TableStatusChanged(new TableStatusChangedEvent(tableNumber, table, atUtc)); return Task.CompletedTask; }
+
+    public Task NotifyTableCreatedAsync(string tableNumber, TableOverviewDto table, DateTime atUtc, CancellationToken ct = default)
+    { Client.TableCreated(new TableCreatedEvent(tableNumber, table, atUtc)); return Task.CompletedTask; }
+
+    public Task NotifyTableDeletedAsync(string tableNumber, DateTime atUtc, CancellationToken ct = default)
+    { Client.TableDeleted(new TableDeletedEvent(tableNumber, atUtc)); return Task.CompletedTask; }
+
+    public Task NotifyTableCapacityChangedAsync(string tableNumber, TableOverviewDto table, DateTime atUtc, CancellationToken ct = default)
+    { Client.TableCapacityChanged(new TableCapacityChangedEvent(tableNumber, table, atUtc)); return Task.CompletedTask; }
+}
+
 /// <summary>System-Under-Test: свежая SQLite-БД + recording-нотификатор + OrderController.</summary>
 public sealed class Sut : IDisposable
 {
@@ -232,13 +283,18 @@ public sealed class Sut : IDisposable
     }
 }
 
-/// <summary>Хелперы для разворачивания ActionResult{T} в код+значение.</summary>
+/// <summary>Хелперы для разворачивания ActionResult{T} / IActionResult в код+значение.</summary>
 public static class ResultExt
 {
-    public static int Status<T>(this ActionResult<T> r) => r.Result switch
+    public static int Status<T>(this ActionResult<T> r) => Status(r.Result);
+
+    /// <summary>Перегрузка для действий, возвращающих IActionResult без тела (напр. DELETE → 204).
+    /// NoContentResult — 204; NotFoundResult/BadRequestResult (без объекта) — 404/400.</summary>
+    public static int Status(this IActionResult r) => r switch
     {
         OkObjectResult => 200,
         CreatedAtActionResult => 201,
+        NoContentResult => 204,
         NotFoundObjectResult or NotFoundResult => 404,
         BadRequestObjectResult or BadRequestResult => 400,
         ConflictObjectResult => 409,
