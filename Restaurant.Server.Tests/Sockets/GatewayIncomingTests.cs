@@ -65,7 +65,7 @@ public sealed class GatewayIncomingTests
         return await db.IncomingUpdates.AsNoTracking().CountAsync(x => x.Kind == kind && x.Status == status);
     }
 
-    // ---------- OrderEvent: order_paid ----------
+    // OrderEvent: order_paid
 
     [Fact]
     public async Task OrderPaid_MarksOrderPaid_PushesStatusChanged_AndWritesInbox()
@@ -175,7 +175,7 @@ public sealed class GatewayIncomingTests
         Assert.True(sut.State.IncomingRejected >= 1);
     }
 
-    // ---------- OrderEvent: order_cancelled ----------
+    // OrderEvent: order_cancelled
 
     [Fact]
     public async Task OrderCancelled_CancelsOrderAndItems_WithNotifications()
@@ -226,7 +226,7 @@ public sealed class GatewayIncomingTests
         Assert.Single(sut.HubClient.Cancelled);
     }
 
-    // ---------- MasterdataBatch ----------
+    // MasterdataBatch
 
     [Fact]
     public async Task Masterdata_StopListAdd_WritesStopListAndInbox()

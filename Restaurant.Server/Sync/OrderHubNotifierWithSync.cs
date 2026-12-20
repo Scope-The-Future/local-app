@@ -130,7 +130,7 @@ public sealed class OrderHubNotifierWithSync : IOrderHubNotifier
         // а отмена — не кухонная смена статуса. Доставку покрывает outbox.
     }
 
-    // ---------- хелперы ----------
+    // хелперы
 
     private async Task EnqueueOutboxAsync(string type, object data, CancellationToken ct)
     {

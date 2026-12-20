@@ -80,7 +80,7 @@ public sealed class BookingSut : IDisposable
 
 public class BookingTests
 {
-    // ----------------- Reserve -----------------
+    //------- Reserve-------
 
     [Fact]
     public async Task Reserve_HappyPath_Returns201_Confirmed()
@@ -217,7 +217,7 @@ public class BookingTests
         Assert.Equal(201, result.Status());
     }
 
-    // ----------------- Cancel -----------------
+    //------- Cancel-------
 
     [Fact]
     public async Task Cancel_Confirmed_Returns200_Cancelled_WithReason()
@@ -273,7 +273,7 @@ public class BookingTests
         Assert.Equal(201, result.Status()); // стол свободен после отмены
     }
 
-    // ----------------- Availability -----------------
+    //------- Availability-------
 
     [Fact]
     public async Task Availability_FreeTable_ReturnsTrue_NoConflict()
@@ -328,7 +328,7 @@ public class BookingTests
         Assert.Equal(404, result.Status());
     }
 
-    // ----------------- Table state -----------------
+    //------- Table state-------
 
     [Fact]
     public async Task State_FreeTable_ReturnsFree()
@@ -386,7 +386,7 @@ public class BookingTests
         Assert.Equal(404, result.Status());
     }
 
-    // ----------------- SetStatus (жизненный цикл) -----------------
+    //------- SetStatus (жизненный цикл)-------
 
     [Fact]
     public async Task Status_ConfirmedToSeated_Returns200()
@@ -456,7 +456,7 @@ public class BookingTests
         Assert.Equal(404, result.Status());
     }
 
-    // ----------------- List -----------------
+    //------- List-------
 
     [Fact]
     public async Task ListReservations_ReturnsForTable_SortedByStart()

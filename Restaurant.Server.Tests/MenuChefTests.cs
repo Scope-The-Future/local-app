@@ -162,7 +162,7 @@ public sealed class ChefSut : IDisposable
 
 public class MenuChefTests
 {
-    // ----------------- CreateDish -----------------
+    //------- CreateDish-------
 
     [Fact]
     public async Task CreateDish_HappyPath_Returns201_StatusDraft()
@@ -330,7 +330,7 @@ public class MenuChefTests
         Assert.Equal(400, result.Status());
     }
 
-    // ----------------- ListDishes / GetDish -----------------
+    //------- ListDishes / GetDish-------
 
     [Fact]
     public async Task ListDishes_NoFilter_ReturnsAll_IncludingDraft()
@@ -390,7 +390,7 @@ public class MenuChefTests
         Assert.Equal(404, result.Status());
     }
 
-    // ----------------- UploadDishImage -----------------
+    //------- UploadDishImage-------
 
     [Fact]
     public async Task UploadDishImage_ExistingDish_SetsImageKey()
@@ -424,7 +424,7 @@ public class MenuChefTests
         Assert.Equal(404, result.Status());
     }
 
-    // ----------------- Ingredients -----------------
+    //------- Ingredients-------
 
     [Fact]
     public async Task Ingredient_Create_HappyPath_Returns201()
@@ -481,7 +481,7 @@ public class MenuChefTests
         Assert.Equal(400, result.Status());
     }
 
-    // ----------------- ModifierGroups -----------------
+    //------- ModifierGroups-------
 
     [Fact]
     public async Task ModifierGroup_Create_WithOptions_Returns201()
@@ -555,7 +555,7 @@ public class MenuChefTests
         Assert.Equal(2, item.Options.Count);   // Medium + Well-done из сида
     }
 
-    // ---------- helpers ----------
+    // helpers
 
     private static CreateDishRequest NewDishRequest(string code, string name) => new(
         OperationId: Guid.NewGuid(),

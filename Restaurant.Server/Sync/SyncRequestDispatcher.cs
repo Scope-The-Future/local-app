@@ -1,9 +1,10 @@
 ﻿using Google.Protobuf.WellKnownTypes;
+using Microsoft.EntityFrameworkCore;
 using Restaurant.Contracts.Bookings.DTO;
+using Restaurant.Contracts.Menu.DTO;
 using Restaurant.Contracts.Orders.DTO;
 using Restaurant.Gateway.V1;
 using Restaurant.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 
 namespace Restaurant.Server.Sync;
 
@@ -66,7 +67,7 @@ public sealed class SyncRequestDispatcher
         }
     }
 
-    // ---------- Запросы ----------
+    // Запросы
 
     private async Task HandleMenuRequestAsync(MenuRequest req, CancellationToken ct)
     {
@@ -79,15 +80,10 @@ public sealed class SyncRequestDispatcher
             return;
         }
 
-        // Отдаём MenuSnapshot (полный снимок) + BusinessResponse для корреляции по request_id.
-        var payload = new Struct
-        {
-            Fields =
-            {
-                ["accepts_online_orders"] = Value.ForBool(true),
-                ["menu"] = Value.ForStruct(ProtoJson.ToStruct(menu))
-            }
-        };
+        // MenuSnapshot: шлюз кладёт снимок в menu-service (PUT /internal/v1/points/{id}/menu).
+        // Контракт из gateway_ws.proto: payload = { accepts_online_orders: bool, items: [...] };
+        // шлюз валидирует payload.items как список — голый MenuDto он отвергает (invalid_body),
+        // и в menu-service ничего не ложится.
         try
         {
             await _ws.SendFrameAsync(new Frame
@@ -97,12 +93,25 @@ public sealed class SyncRequestDispatcher
                     RequestId = req.RequestId,
                     PointId = req.PointId,
                     Version = (ulong)menu.Version,
-                    Payload = ProtoJson.ToStruct(menu)
+                    Payload = ProtoJson.ToStruct(new
+                    {
+                        accepts_online_orders = true,
+                        items = menu.Dishes ?? Array.Empty<DishFullDto>()
+                    })
                 }
             }, ct);
         }
-        catch (Exception ex) { _log.LogDebug(ex, "MenuSnapshot send failed (will rely on BusinessResponse)"); }
+        catch (Exception ex) { _log.LogWarning(ex, "MenuSnapshot send failed (will rely on BusinessResponse)"); }
 
+        // BusinessResponse — коррелированный ответ по request_id (шлюз ждёт его для HTTP-вызывателя).
+        var payload = new Struct
+        {
+            Fields =
+            {
+                ["accepts_online_orders"] = Value.ForBool(true),
+                ["menu"] = Value.ForStruct(ProtoJson.ToStruct(menu))
+            }
+        };
         await RespondAsync(req.RequestId, "fetch_menu", true, null, null, payload, ct);
     }
 
@@ -218,7 +227,7 @@ public sealed class SyncRequestDispatcher
         }
     }
 
-    // ---------- Отмена брони с сайта (CancelReservation) ----------
+    // Отмена брони с сайта (CancelReservation)
 
     private async Task HandleCancelReservationAsync(CancelReservation req, CancellationToken ct)
     {
@@ -317,7 +326,7 @@ public sealed class SyncRequestDispatcher
         }
     }
 
-    // ---------- OrderEvent (шлюз -> точка): реальные события заказа ----------
+    // OrderEvent (шлюз -> точка): реальные события заказа
 
     private async Task HandleOrderEventAsync(OrderEvent ev, CancellationToken ct)
     {
@@ -407,7 +416,7 @@ public sealed class SyncRequestDispatcher
         }, ct);
     }
 
-    // ---------- MasterdataBatch (шлюз -> точка): реальные обновления ----------
+    // MasterdataBatch (шлюз -> точка): реальные обновления
 
     private async Task HandleMasterdataBatchAsync(MasterdataBatch batch, CancellationToken ct)
     {
@@ -511,7 +520,7 @@ public sealed class SyncRequestDispatcher
         return new MasterdataUpdateResult { UpdateId = u.UpdateId, Status = MasterdataUpdateStatus.Rejected, ErrorCode = code };
     }
 
-    // ---------- хелперы ----------
+    // хелперы
 
     /// <summary>Пуш шлюзу: статус брони изменился (создание/отмена через WS).</summary>
     private async Task PushReservationStatusChangedAsync(

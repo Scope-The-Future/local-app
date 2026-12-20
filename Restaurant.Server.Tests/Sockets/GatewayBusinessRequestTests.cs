@@ -48,9 +48,14 @@ public sealed class GatewayBusinessRequestTests
             TimeSpan.FromSeconds(15));
         Assert.Equal(7ul, snapshot.MenuSnapshot.Version);
         Assert.Equal(sut.PointId.ToString(), snapshot.MenuSnapshot.PointId);
-        Assert.True(snapshot.MenuSnapshot.Payload.Fields["version"].NumberValue == 7);
-        Assert.True(snapshot.MenuSnapshot.Payload.Fields["dishes"].ListValue.Values.Count >= 4,
-            "В снимке должны быть все 4 сеяных блюда");
+        // Контракт снапшота (gateway_ws.proto): payload = { accepts_online_orders, items: [...] }.
+        // Шлюз валидирует payload.items как список и кладёт снимок в menu-service.
+        Assert.True(snapshot.MenuSnapshot.Payload.Fields["accepts_online_orders"].BoolValue);
+        var items = snapshot.MenuSnapshot.Payload.Fields["items"].ListValue.Values;
+        Assert.True(items.Count >= 4, "В снимке должны быть все 4 сеяных блюда");
+        Assert.Contains(items, i =>
+            i.StructValue.Fields["dish_id"].StringValue == TestIds.Borsch.ToString()
+            && i.StructValue.Fields["name"].StringValue == "Борщ");
 
         var br = (await WaitBusinessAsync(gateway, rid)).BusinessResponse;
         Assert.True(br.Success);

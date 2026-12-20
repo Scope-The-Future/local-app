@@ -22,7 +22,7 @@ public sealed class LocalApi
         _log = log;
     }
 
-    // ---------- ЧТЕНИЕ ----------
+    // ЧТЕНИЕ
 
     public async Task<MenuDto?> GetMenuAsync(CancellationToken ct)
     {
@@ -66,7 +66,7 @@ public sealed class LocalApi
         return new Result<AvailabilityResultDto>(u.Value, u.ErrorCode, u.Message);
     }
 
-    // ---------- ЗАПИСЬ ----------
+    // ЗАПИСЬ
 
     // Создание онлайн-заказа. Source = Online. Идемпотентность по OperationId.
     public async Task<Result<OrderDto>> CreateOnlineOrderAsync(CreateOrderRequest req, CancellationToken ct)
@@ -179,7 +179,7 @@ public sealed class LocalApi
         return new Result<OrderDto>(u.Value, u.ErrorCode, u.Message);
     }
 
-    // ---------- WS-инициируемое бронирование ----------
+    // WS-инициируемое бронирование
     //
     // Reimplemented (как CreateOnlineOrderAsync), а не через BookingController.Reserve/Cancel:
     // 1) уведомление о состоянии стола в контроллере строится коррелированным подзапросом
@@ -307,7 +307,7 @@ public sealed class LocalApi
         return new Result<TableReservationDto>(dto, null, oldStatus.ToString().ToLowerInvariant());
     }
 
-    // ---------- События заказов от шлюза (OrderEvent: онлайн-оплата/отмена) ----------
+    // События заказов от шлюза (OrderEvent: онлайн-оплата/отмена)
 
     /// <summary>
     /// Онлайн-оплата: заказ, оплаченный на сайте, закрывается на точке (Paid + ClosedAt).
@@ -415,7 +415,7 @@ public sealed class LocalApi
         return new Result<OrderDto>(u.Value, u.ErrorCode, u.Message);
     }
 
-    // ---------- Мастер-данные от шлюза (MasterdataBatch: стоп-лист/цена/доступность) ----------
+    // Мастер-данные от шлюза (MasterdataBatch: стоп-лист/цена/доступность)
 
     /// <summary>
     /// Стоп-лист из облака. add=true — зеркалит StopListController.Add (upsert причины),
@@ -566,7 +566,7 @@ public sealed class LocalApi
         return OpResult.Ok();
     }
 
-    // ---------- Inbox (идемпотентность входящих) ----------
+    // Inbox (идемпотентность входящих)
 
     /// <summary>FNV-1a 64 — стабильный dedupe-ключ из строкового event_id шлюза.</summary>
     public static long StableDedupeId(string s)
@@ -602,7 +602,7 @@ public sealed class LocalApi
         await db.SaveChangesAsync(ct);
     }
 
-    // ---------- Outbox ----------
+    // Outbox
 
     public async Task EnqueueOutboxAsync(string type, string dataJson, CancellationToken ct)
     {
@@ -620,9 +620,9 @@ public sealed class LocalApi
         await db.SaveChangesAsync(ct);
     }
 
-    // ---------- хелперы (для CreateOnlineOrder) ----------
+    // хелперы (для CreateOnlineOrder)
 
-    // ---------- helpers (для CreateOnlineOrder и booking-WS-пути) ----------
+    // helpers (для CreateOnlineOrder и booking-WS-пути)
 
     /// <summary>Бронь по id — простая проекция (зеркало LoadReservationAsync контроллера).</summary>
     private static async Task<TableReservationDto?> LoadReservationDtoAsync(
@@ -713,7 +713,7 @@ public sealed class LocalApi
 
     private sealed record DishSnapshot(string Name, short StationId, decimal UnitPrice, bool IsAvailable);
 
-    // ---------- ActionResult unwrap ----------
+    // ActionResult unwrap
 
     private static Unwrapped<T> Unwrap<T>(ActionResult<T> ar) where T : class
     {

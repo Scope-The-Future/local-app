@@ -43,7 +43,7 @@ public sealed class GatewayBookingTests
             })
         };
 
-    // ---------- PlaceReservation (сайт бронирует стол) ----------
+    // PlaceReservation (сайт бронирует стол)
 
     [Fact]
     public async Task PlaceReservation_CreatesConfirmedReservation_AndPushesTableAndReservationFrames()
@@ -207,7 +207,7 @@ public sealed class GatewayBookingTests
         Assert.Contains("capacity", br.Message);
     }
 
-    // ---------- CancelReservation (гость отменяет с сайта) ----------
+    // CancelReservation (гость отменяет с сайта)
 
     [Fact]
     public async Task CancelReservation_MarksCancelled_PushesFrames_AndFreesTable()

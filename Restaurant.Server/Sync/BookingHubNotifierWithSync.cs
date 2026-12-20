@@ -73,7 +73,7 @@ public sealed class BookingHubNotifierWithSync : IBookingHubNotifier
         CancellationToken ct = default)
         => _inner.NotifyTableCapacityChangedAsync(tableNumber, table, atUtc, ct);
 
-    // ---------- хелперы ----------
+    // хелперы
 
     // WS-пуш состояния стола шлюзу. Отказ пуша НЕ валит локальную нотификацию — durability
     // гарантирует outbox-событие выше.
