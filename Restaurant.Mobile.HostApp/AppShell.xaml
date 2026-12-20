@@ -9,7 +9,12 @@
 
     <TabBar>
         <ShellContent Title="Столы"
-                      ContentTemplate="{DataTemplate views:TablesPage}" />
+                      ContentTemplate="{DataTemplate views:TablesPage}" 
+                      
+                      Route="Tables"/>
+        <ShellContent Title="Графики"
+                      ContentTemplate="{DataTemplate views:ChartsPage}" 
+                      Route="Charts"/>
     </TabBar>
 
 </Shell>

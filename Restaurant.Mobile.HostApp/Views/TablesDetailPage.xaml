@@ -7,8 +7,7 @@
              BackgroundColor="#F9FAFB"
              Title="{Binding Title}">
     <Grid RowDefinitions="Auto,Auto,*">
-
-        <!-- состояние стола -->
+        
         <Border Grid.Row="0" Margin="12,10" Padding="14,12"
                 BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1"
                 StrokeShape="RoundRectangle 10">
@@ -27,7 +26,7 @@
             </Grid>
         </Border>
 
-        <!-- действия -->
+        <!-- Row1: действия -->
         <VerticalStackLayout Grid.Row="1" Spacing="6" Margin="12,0,12,8">
             <!-- Баннер ошибки -->
             <Border Padding="10,6" Stroke="#FECACA" StrokeThickness="1" StrokeShape="RoundRectangle 6"
@@ -63,9 +62,21 @@
                     BackgroundColor="#FEF2F2" TextColor="#B91C1C"
                     FontSize="14" Padding="10,10" CornerRadius="8"
                     IsVisible="{Binding CanCancel}" />
-        </VerticalStackLayout>
 
-        <!-- брони стола -->
+            <Label Text="Управление столом" FontSize="12" FontAttributes="Bold" TextColor="#9CA3AF"
+                   Margin="2,8,0,2" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button Grid.Column="0" Text="Вместимость"
+                        Command="{Binding UpdateCapacityCommand}"
+                        BackgroundColor="#F3F4F6" TextColor="#374151"
+                        FontSize="13" Padding="10,10" CornerRadius="8" />
+                <Button Grid.Column="1" Text="Удалить стол"
+                        Command="{Binding DeleteTableCommand}"
+                        BackgroundColor="#FEF2F2" TextColor="#B91C1C"
+                        FontSize="13" Padding="10,10" CornerRadius="8" />
+            </Grid>
+        </VerticalStackLayout>
+        
         <Grid Grid.Row="2" RowDefinitions="Auto,*">
             <HorizontalStackLayout Grid.Row="0" Padding="12,4" Spacing="8">
                 <Label Text="Брони стола" FontSize="15" FontAttributes="Bold" TextColor="#111827" VerticalOptions="Center" />

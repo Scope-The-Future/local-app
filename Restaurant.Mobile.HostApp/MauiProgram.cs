@@ -42,6 +42,17 @@ namespace Restaurant.Mobile.HostApp
                 })
                 .AddStandardResilienceHandler();
 
+            builder.Services.AddSingleton<IBookingHubService>(sp =>
+            {
+                var discovery = sp.GetRequiredService<IServerDiscoveryService>();
+                var baseUrl = discovery.GetBaseUrl();
+
+                var cleanBaseUrl = baseUrl.TrimEnd('/');
+                var hubUrl = $"{cleanBaseUrl}/hubs/tables";
+
+                return new BookingHubService(hubUrl, sp.GetRequiredService<ILogger<BookingHubService>>());
+            });
+
             builder.Services.AddSingleton<IBookingService, BookingService>();
 
             builder.Services.AddTransient<TablesViewModel>();
@@ -50,7 +61,8 @@ namespace Restaurant.Mobile.HostApp
             builder.Services.AddTransient<TablesDetailPage>();
             builder.Services.AddTransient<ReserveViewModel>();
             builder.Services.AddTransient<ReservePage>();
-
+            builder.Services.AddTransient<ChartsViewModel>();
+            builder.Services.AddTransient<ChartsPage>();
 
 #if DEBUG
             builder.Logging.AddDebug();

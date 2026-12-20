@@ -51,6 +51,7 @@ public sealed partial class TableDetailViewModel : ObservableObject
             }
 
             CapacityText = $"Вместимость: {state.Capacity} чел.";
+            _currentCapacity = state.Capacity;
             OccupancyText = state.Occupancy switch
             {
                 TableOccupancy.Free => "Свободен",
@@ -122,6 +123,67 @@ public sealed partial class TableDetailViewModel : ObservableObject
         if (ActiveReservationId is { } id)
             await RunActionAsync(() => _svc.CancelAsync(id, "Отмена на стойке"), "Отмена");
     }
+
+    /// <summary>
+    /// Изменить вместимость стола (PATCH /api/tables/{n}/capacity). Диалог ввода новой вместимости;
+    /// границы [1, 64]. Сервер вернёт 409, если активная бронь превысит новую — покажем сообщение.
+    /// </summary>
+    [RelayCommand]
+    private async Task UpdateCapacityAsync()
+    {
+        if (Application.Current?.MainPage is not { } page) return;
+        var current = _currentCapacity <= 0 ? 4 : _currentCapacity;
+        var input = await page.DisplayPromptAsync(
+            "Вместимость", $"Новая вместимость стола {TableNumber} (1–64)", accept: "Сохранить", cancel: "Отмена",
+            initialValue: current.ToString(), keyboard: Keyboard.Numeric);
+        if (string.IsNullOrWhiteSpace(input)) return;
+        if (!int.TryParse(input.Trim(), out var cap) || cap < 1 || cap > 64)
+        {
+            await page.DisplayAlertAsync("Ошибка", "Вместимость — целое от 1 до 64.", "Понятно");
+            return;
+        }
+        IsBusy = true;
+        try
+        {
+            var ok = await _svc.UpdateCapacityAsync(TableNumber, cap);
+            if (!ok)
+                SetLocalError(_svc.HasError ? _svc.ErrorMessage : "Не удалось изменить вместимость.");
+            else
+                ErrorMessage = string.Empty;
+            await RefreshStateAsync();
+        }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// Удалить стол (DELETE /api/tables/{n}). Подтверждение; сервер вернёт 409 при активных/будущих
+    /// бронях или истории — покажем сообщение. При успехе — возврат на доску (стол больше не существует).
+    /// </summary>
+    [RelayCommand]
+    private async Task DeleteTableAsync()
+    {
+        if (Application.Current?.MainPage is not { } page) return;
+        var confirm = await page.DisplayAlertAsync(
+            "Удаление стола",
+            $"Удалить стол {TableNumber}? Нельзя удалить стол с активными или будущими бронями — сначала завершите/отмените их.",
+            "Удалить", "Отмена");
+        if (!confirm) return;
+        IsBusy = true;
+        try
+        {
+            var ok = await _svc.DeleteTableAsync(TableNumber);
+            if (ok)
+            {
+                await Shell.Current.GoToAsync("..");
+                return;
+            }
+            SetLocalError(_svc.HasError ? _svc.ErrorMessage : "Не удалось удалить стол.");
+            await RefreshStateAsync();
+        }
+        finally { IsBusy = false; }
+    }
+
+    private int _currentCapacity;
 
     private async Task RunActionAsync(Func<Task<bool>> action, string label)
     {
