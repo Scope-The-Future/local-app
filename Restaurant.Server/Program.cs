@@ -17,8 +17,22 @@ builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 builder.Services.AddSignalR();
+
 builder.Services.AddSingleton<IOrderHubNotifier, OrderHubNotifier>();
-builder.Services.AddSingleton<IBookingHubNotifier, BookingHubNotifier>();
+builder.Services.AddSingleton<IOrderHubNotifier>(sp =>
+    new OrderHubNotifierWithSync(
+        sp.GetRequiredService<OrderHubNotifier>(),
+        sp.GetRequiredService<IServiceScopeFactory>(),
+        sp.GetRequiredService<GatewayConnection>(),
+        sp.GetRequiredService<SyncState>(),
+        sp.GetRequiredService<ILogger<OrderHubNotifierWithSync>>()));
+
+builder.Services.AddSingleton<BookingHubNotifier>();
+builder.Services.AddSingleton<IBookingHubNotifier>(sp =>
+    new BookingHubNotifierWithSync(
+        sp.GetRequiredService<BookingHubNotifier>(),
+        sp.GetRequiredService<IServiceScopeFactory>(),
+        sp.GetRequiredService<ILogger<BookingHubNotifierWithSync>>()));
 
 builder.Services.AddSingleton<IDishImageStore, LocalDishImageStore>();
 
@@ -46,10 +60,10 @@ builder.Services.AddHttpClient("fleet", c =>
 
 
 builder.Services.AddSingleton<SyncState>();
+builder.Services.AddSingleton<LocalApi>();
+builder.Services.AddSingleton<SyncRequestDispatcher>();
 builder.Services.AddSingleton<GatewayConnection>();
-
 builder.Services.AddHostedService(sp => sp.GetRequiredService<GatewayConnection>());
-
 builder.Services.AddSingleton<OutboxSender>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<OutboxSender>());
 

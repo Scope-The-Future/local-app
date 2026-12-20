@@ -90,7 +90,6 @@ public sealed class GatewayConnection : BackgroundService
         if (string.IsNullOrWhiteSpace(cfg.GatewayWsUrl) || string.IsNullOrWhiteSpace(cfg.PointToken))
         {
             _state.SetDisconnected("ws_url_or_token_missing");
-            // Это не ошибка сети — конфигурация не заполнена. Ждём, покаfills через PUT /debug/point.
             _log.LogWarning("GatewayWsUrl or PointToken is empty in Points table; waiting for config");
             await Task.Delay(TimeSpan.FromSeconds(_opt.ReconnectMinSec), ct);
             return;
@@ -102,14 +101,13 @@ public sealed class GatewayConnection : BackgroundService
         await ws.ConnectAsync(new Uri(cfg.GatewayWsUrl!), ct);
         _log.LogInformation("WS connected to {Url}", cfg.GatewayWsUrl);
 
-        // 1. Handshake: hello в течение 10 сек, ждём hello_ok.
         await SendFrameInternalAsync(new Frame
         {
             Hello = new Hello
             {
                 PointId = cfg.PointId.ToString(),
                 Token = cfg.PointToken!,
-                ProtocolVersion = 1
+                ProtocolVersion = 2
             }
         }, ct);
 
@@ -135,7 +133,6 @@ public sealed class GatewayConnection : BackgroundService
                 if (first.Error.Code == ErrorCode.AuthFailed)
                 {
                     _log.LogError("AUTH_FAILED — token likely revoked. Stopping reconnect until PointToken is updated in DB.");
-                    // Длинная пауза: ждём, пока токен перевыдадут и обновят в Points.
                     await Task.Delay(TimeSpan.FromMinutes(1), ct);
                 }
             }
@@ -153,7 +150,6 @@ public sealed class GatewayConnection : BackgroundService
         _log.LogInformation("Handshake OK: server_time={ServerTime}, heartbeat={Hb}s",
             serverTime, heartbeat.TotalSeconds);
 
-        // 2. Рабочий цикл. Шлюз шлёт ping — отвечаем pong.
         while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
         {
             using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -192,6 +188,7 @@ public sealed class GatewayConnection : BackgroundService
     {
         switch (frame.BodyCase)
         {
+            // Контрольные кадры
             case Frame.BodyOneofCase.Ping:
                 _state.TouchPing();
                 await SendFrameInternalAsync(new Frame { Pong = new Pong() }, ct);
@@ -200,7 +197,6 @@ public sealed class GatewayConnection : BackgroundService
                 _state.TouchPing();
                 break;
             case Frame.BodyOneofCase.UpdateAvailable:
-                // В MVP не используется (данные идут через REST). Логируем как признак.
                 _log.LogDebug("UpdateAvailable from gateway: kind={Kind} notice_id={Id}",
                     frame.UpdateAvailable.Kind, frame.UpdateAvailable.NoticeId);
                 break;
@@ -212,9 +208,31 @@ public sealed class GatewayConnection : BackgroundService
                     _log.LogError("Auth failed in runtime — token likely revoked.");
                 }
                 break;
+
+            // Бизнес-запросы и события от шлюза — в диспетчер (LocalApi → BusinessResponse)
+            case Frame.BodyOneofCase.MenuRequest:
+            case Frame.BodyOneofCase.GetOrderStatus:
+            case Frame.BodyOneofCase.GetReservationStatus:
+            case Frame.BodyOneofCase.PlaceOnlineOrder:
+            case Frame.BodyOneofCase.PlaceReservation:
+            case Frame.BodyOneofCase.GetTablesAvailability:
+            case Frame.BodyOneofCase.OrderEvent:
+            case Frame.BodyOneofCase.MasterdataBatch:
+                try
+                {
+                    using var scope = _scopes.CreateScope();
+                    var dispatcher = scope.ServiceProvider.GetRequiredService<SyncRequestDispatcher>();
+                    await dispatcher.HandleAsync(frame, ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    _log.LogError(ex, "Dispatcher error for frame {Body}", frame.BodyCase);
+                }
+                break;
+
             case Frame.BodyOneofCase.None:
             default:
-                _log.LogWarning("Unknown frame body: {Body}", frame.BodyCase);
+                _log.LogWarning("Unknown/ignored frame body: {Body}", frame.BodyCase);
                 break;
         }
     }

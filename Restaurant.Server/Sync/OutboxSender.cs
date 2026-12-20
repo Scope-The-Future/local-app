@@ -179,7 +179,7 @@ public sealed class OutboxSender : BackgroundService
     }
 
     private async Task HandleHttpErrorAsync(
-        List<OutboxEvent> batch,
+        List<Domain.OutboxEvent> batch,
         System.Net.HttpStatusCode status,
         string errBody,
         AppDbContext db,
@@ -224,7 +224,7 @@ public sealed class OutboxSender : BackgroundService
         _state.SetLastSendError($"{code}:{extractErrCode}");
     }
 
-    private static void ScheduleRetry(List<OutboxEvent> batch, string reason)
+    private static void ScheduleRetry(List<Domain.OutboxEvent> batch, string reason)
     {
         var delay = RetryDelay(batch.Max(e => e.Attempts));
         var next = DateTime.UtcNow + delay;
