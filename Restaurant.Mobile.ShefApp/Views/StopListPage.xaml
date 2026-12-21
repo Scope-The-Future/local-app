@@ -1,0 +1,95 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.ShefApp.ViewModels"
+             xmlns:models="clr-namespace:Restaurant.Mobile.ShefApp.Models"
+             x:Class="Restaurant.Mobile.ShefApp.Views.StopListPage"
+             x:DataType="vm:StopListViewModel"
+             BackgroundColor="#F9FAFB"
+             Title="Стоп-лист">
+
+    <Grid RowDefinitions="Auto,Auto,*">
+
+        <!-- Row0: шапка — заголовок + обновить -->
+        <Grid Grid.Row="0" Padding="12,10" ColumnDefinitions="*,Auto" ColumnSpacing="10" BackgroundColor="White">
+            <VerticalStackLayout Grid.Column="0" Spacing="0" VerticalOptions="Center">
+                <Label Text="Стоп-лист" FontSize="18" FontAttributes="Bold" TextColor="#111827" />
+                <Label Text="Все блюда · переключение состояния" FontSize="12" TextColor="#6B7280" />
+            </VerticalStackLayout>
+            <Button Grid.Column="1" Text="Обновить" Command="{Binding RefreshCommand}"
+                    BackgroundColor="#F3F4F6" TextColor="#374151" FontSize="12"
+                    Padding="14,6" CornerRadius="6" />
+        </Grid>
+
+        <!-- Row1: поиск (текстовый, без категорий) + баннер ошибки -->
+        <VerticalStackLayout Grid.Row="1" Spacing="6">
+            <Border Margin="12,6,12,0" Padding="10,2" BackgroundColor="White"
+                    Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                <Entry Text="{Binding SearchText}" Placeholder="Поиск по имени или коду…"
+                       TextColor="#111827" BackgroundColor="Transparent" ClearButtonVisibility="WhileEditing" />
+            </Border>
+            <Border Margin="12,4,12,6" Padding="10,6"
+                    Stroke="#FECACA" StrokeThickness="1" StrokeShape="RoundRectangle 6"
+                    BackgroundColor="#FEF2F2" IsVisible="{Binding Stop.HasError}">
+                <Label Text="{Binding Stop.ErrorMessage}" FontSize="12" TextColor="#B91C1C" />
+            </Border>
+        </VerticalStackLayout>
+
+        <!-- Row2: список блюд с состоянием -->
+        <CollectionView Grid.Row="2"
+                        ItemsSource="{Binding Filtered}"
+                        SelectionMode="None"
+                        Margin="0,4,0,8">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="models:StopListRow">
+                    <Border Margin="10,4" Padding="14,10"
+                            BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1"
+                            StrokeShape="RoundRectangle 10">
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+
+                            <!-- Слева: имя + причина (если в стопе) -->
+                            <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                                <Label Text="{Binding Name}" FontSize="15" FontAttributes="Bold"
+                                       TextColor="#111827" LineBreakMode="TailTruncation" MaxLines="1" />
+                                <Label Text="{Binding Code, StringFormat='код · {0}'}"
+                                       FontSize="11" TextColor="#9CA3AF" />
+                            </VerticalStackLayout>
+
+                            <!-- Справа: бейдж состояния (тап = toggle) -->
+                            <Border Grid.Column="1"
+                                    StrokeShape="RoundRectangle 6"
+                                    BackgroundColor="{Binding StateColor}"
+                                    Padding="10,6" VerticalOptions="Center">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:StopListViewModel}}, Path=ToggleCommand}"
+                                        CommandParameter="{Binding .}" />
+                                </Border.GestureRecognizers>
+                                <Label Text="{Binding ToggleText}" FontSize="12" FontAttributes="Bold" TextColor="White" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <!-- пусто -->
+        <VerticalStackLayout Grid.Row="2" VerticalOptions="Center" HorizontalOptions="Center" Spacing="6"
+                             IsVisible="False">
+            <VerticalStackLayout.Triggers>
+                <DataTrigger Binding="{Binding Filtered.Count}" Value="0" TargetType="VerticalStackLayout">
+                    <Setter Property="IsVisible" Value="True" />
+                </DataTrigger>
+            </VerticalStackLayout.Triggers>
+            <Label Text="Ничего не найдено" FontSize="18" FontAttributes="Bold" TextColor="#374151"
+                   HorizontalOptions="Center" />
+            <Label Text="Обновите список или измените запрос"
+                   TextColor="#6B7280" HorizontalOptions="Center" HorizontalTextAlignment="Center" />
+        </VerticalStackLayout>
+
+        <ActivityIndicator Grid.RowSpan="3"
+                           IsRunning="{Binding Stop.IsBusy}" IsVisible="{Binding Stop.IsBusy}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Color="#2563EB" />
+
+    </Grid>
+</ContentPage>

@@ -62,7 +62,7 @@ public sealed class StopListSut : IDisposable
 
 public class StopListTests
 {
-    // ----------------- List -----------------
+    //------------ List------------
 
     [Fact]
     public async Task List_ReturnsSeededStop_WithDishName()
@@ -79,7 +79,7 @@ public class StopListTests
         Assert.Equal("out of stock", stopped.Reason);
     }
 
-    // ----------------- Add (create) -----------------
+    //------------ Add (create)------------
 
     [Fact]
     public async Task Add_NewDish_Creates_201_WithCreatedBy()
@@ -120,7 +120,7 @@ public class StopListTests
         Assert.Equal(400, result.Status());
     }
 
-    // ----------------- Add (upsert) -----------------
+    //------------ Add (upsert)------------
 
     [Fact]
     public async Task Add_AlreadyStopped_UpdatesReason_200_KeepsCreatedAt()
@@ -139,7 +139,7 @@ public class StopListTests
         Assert.Equal(before.CreatedAt, dto.CreatedAt);   // CreatedAt не трогаем
     }
 
-    // ----------------- UpdateReason -----------------
+    //------------ UpdateReason------------
 
     [Fact]
     public async Task UpdateReason_Existing_Stop_PatchesReason()

@@ -1,0 +1,74 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.ShefApp.ViewModels"
+             xmlns:models="clr-namespace:Restaurant.Mobile.ShefApp.Models"
+             x:Class="Restaurant.Mobile.ShefApp.Views.ModifierGroupsPage"
+             x:DataType="vm:ModifierGroupsViewModel"
+             BackgroundColor="#F9FAFB"
+             Title="Группы модификаторов">
+
+    <Grid RowDefinitions="Auto,Auto">
+        <Grid Grid.Row="0" Padding="12,10" ColumnDefinitions="*,Auto" ColumnSpacing="8" BackgroundColor="White">
+            <Entry Grid.Column="0" Text="{Binding SearchText}" Placeholder="Группа…"
+                   TextColor="#111827" BackgroundColor="Transparent" ReturnCommand="{Binding SearchCommand}" />
+            <Button Grid.Column="1" Text="Найти" Command="{Binding SearchCommand}"
+                    BackgroundColor="#2563EB" TextColor="White" FontSize="13" Padding="14,6" CornerRadius="6" />
+        </Grid>
+
+        <VerticalStackLayout Grid.Row="1" Spacing="6" Margin="12,4,12,2">
+            <Border Padding="10,6" Stroke="#FECACA" StrokeThickness="1" StrokeShape="RoundRectangle 6"
+                    BackgroundColor="#FEF2F2" IsVisible="{Binding HasError}">
+                <Label Text="{Binding ErrorMessage}" FontSize="12" TextColor="#B91C1C" />
+            </Border>
+            <Button Text="+ Новая группа" Command="{Binding AddGroupCommand}"
+                    BackgroundColor="#F3F4F6" TextColor="#2563EB"
+                    FontSize="13" Padding="10,6" CornerRadius="6" HorizontalOptions="Start" />
+        </VerticalStackLayout>
+
+        <CollectionView Grid.Row="2"
+                        ItemsSource="{Binding Found}"
+                        SelectionMode="None"
+                        Margin="12,4,12,8">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="models:ModifierGroupPick">
+                    <Border Margin="0,4" Padding="14,10" BackgroundColor="White" Stroke="#E5E7EB"
+                            StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer
+                                Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ModifierGroupsViewModel}}, Path=ToggleGroupCommand}"
+                                CommandParameter="{Binding .}" />
+                        </Border.GestureRecognizers>
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <!-- Галочка -->
+                            <Label Grid.Column="0"
+                                   Text="✓" FontSize="18" TextColor="#2563EB" VerticalOptions="Center"
+                                   IsVisible="{Binding IsSelected}" />
+                            <Label Grid.Column="0"
+                                   Text="○" FontSize="18" TextColor="#D1D5DB" VerticalOptions="Center"
+                                   IsVisible="{Binding IsSelected, Converter={StaticResource InverseBool}}" />
+                            <!-- Название + опции -->
+                            <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                                <Label Text="{Binding Name}" FontSize="15" FontAttributes="Bold" TextColor="#111827" />
+                                <Label Text="{Binding Range}" FontSize="11" TextColor="#9CA3AF" />
+                                <Label Text="{Binding OptionsSummary}" FontSize="11" TextColor="#6B7280"
+                                       LineBreakMode="TailTruncation" MaxLines="1" />
+                            </VerticalStackLayout>
+                            <!-- Подсказка -->
+                            <Label Grid.Column="2" Text="выбрать" FontSize="11" TextColor="#9CA3AF"
+                                   VerticalOptions="Center"
+                                   IsVisible="{Binding IsSelected, Converter={StaticResource InverseBool}}" />
+                            <Label Grid.Column="2" Text="привязана" FontSize="11" TextColor="#22C55E"
+                                   FontAttributes="Bold" VerticalOptions="Center"
+                                   IsVisible="{Binding IsSelected}" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <ActivityIndicator Grid.RowSpan="3"
+                           IsRunning="{Binding IsSearching}" IsVisible="{Binding IsSearching}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Color="#2563EB" />
+
+    </Grid>
+</ContentPage>

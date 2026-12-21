@@ -1,0 +1,244 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.ShefApp.ViewModels"
+             xmlns:models="clr-namespace:Restaurant.Mobile.ShefApp.Models"
+             x:Class="Restaurant.Mobile.ShefApp.Views.AddDishPage"
+             x:DataType="vm:AddDishViewModel"
+             BackgroundColor="#F9FAFB"
+             Title="Новое блюдо">
+
+    <Grid RowDefinitions="*,Auto">
+
+        <ScrollView Grid.Row="0">
+            <VerticalStackLayout Padding="12,10" Spacing="10">
+
+                <!-- Фото с камеры -->
+                <Border Padding="12,10" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Фото блюда" FontSize="12" TextColor="#6B7280" />
+
+                        <!-- Превью фото (если есть) -->
+                        <Image Source="{Binding ImagePreview}" HeightRequest="180"
+                               Aspect="AspectFill" IsVisible="{Binding HasImage}"
+                               HorizontalOptions="Fill" />
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                            <Button Grid.Column="0" Text="Сделать фото"
+                                    Command="{Binding TakePhotoCommand}"
+                                    BackgroundColor="#2563EB" TextColor="White"
+                                    FontSize="13" Padding="10,8" CornerRadius="8" />
+                            <Button Grid.Column="1" Text="Убрать"
+                                    Command="{Binding RemovePhotoCommand}"
+                                    BackgroundColor="#F3F4F6" TextColor="#B91C1C"
+                                    FontSize="13" Padding="10,8" CornerRadius="8"
+                                    IsVisible="{Binding HasImage}" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Код + Название -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Код *" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding Code}" Placeholder="borsch"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Категория" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding Category}" Placeholder="mains"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+
+                <Border Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Название *" FontSize="12" TextColor="#6B7280" />
+                        <Entry Text="{Binding Name}" Placeholder="Борщ"
+                               TextColor="#111827" BackgroundColor="Transparent" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Название (англ.)" FontSize="12" TextColor="#6B7280" />
+                        <Entry Text="{Binding NameEn}" Placeholder="Borsch"
+                               TextColor="#111827" BackgroundColor="Transparent" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Тип + Цех -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Тип" FontSize="12" TextColor="#6B7280" />
+                            <Picker ItemsSource="{Binding ItemTypes}"
+                                    ItemDisplayBinding="{Binding Label}"
+                                    SelectedItem="{Binding SelectedItemType}"
+                                    TitleColor="#111827" TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Цех" FontSize="12" TextColor="#6B7280" />
+                            <Picker ItemsSource="{Binding Stations}"
+                                    ItemDisplayBinding="{Binding Label}"
+                                    SelectedItem="{Binding SelectedStation}"
+                                    TitleColor="#111827" TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+
+                <!-- Цена + НДС -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Цена, ₽ *" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding PriceText}" Placeholder="350" Keyboard="Numeric"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="НДС" FontSize="12" TextColor="#6B7280" />
+                            <Picker ItemsSource="{Binding VatRates}"
+                                    ItemDisplayBinding="{Binding Label}"
+                                    SelectedItem="{Binding SelectedVatRate}"
+                                    TitleColor="#111827" TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+
+                <!-- Возраст + ABV + Время -->
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Возраст" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding AgeText}" Placeholder="0" Keyboard="Numeric"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="ABV, %" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding AbvText}" Placeholder="—" Keyboard="Numeric"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="2" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Готовка, мин" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding CookText}" Placeholder="—" Keyboard="Numeric"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+
+                <!-- Предмет расчёта -->
+                <Border Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Предмет расчёта" FontSize="12" TextColor="#6B7280" />
+                        <Picker ItemsSource="{Binding PaymentSubjects}"
+                                ItemDisplayBinding="{Binding Label}"
+                                SelectedItem="{Binding SelectedPaymentSubject}"
+                                TitleColor="#111827" TextColor="#111827" BackgroundColor="Transparent" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Описание -->
+                <Border Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Описание" FontSize="12" TextColor="#6B7280" />
+                        <Editor Text="{Binding Description}" Placeholder="Короткое описание блюда"
+                                TextColor="#111827" BackgroundColor="Transparent"
+                                AutoSize="TextChanges" HeightRequest="80" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Аллергены + Теги -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Аллергены (через запятую)" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding AllergensText}" Placeholder="глютен, молоко"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Теги (через запятую)" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding TagsText}" Placeholder="острое, хит"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+
+                <!-- Чекбоксы -->
+                <Border Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="8">
+                        <HorizontalStackLayout Spacing="10">
+                            <Switch IsToggled="{Binding ContainsGmo}" />
+                            <Label Text="Содержит ГМО" FontSize="14" TextColor="#374151" VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="10">
+                            <Switch IsToggled="{Binding IsChildrenMenu}" />
+                            <Label Text="Детское меню" FontSize="14" TextColor="#374151" VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="10">
+                            <Switch IsToggled="{Binding CanDeliver}" />
+                            <Label Text="Доставка" FontSize="14" TextColor="#374151" VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Техкарта (отдельная страница) -->
+                <Border Padding="14,12" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding OpenRecipeCommand}" />
+                    </Border.GestureRecognizers>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Техкарта" FontSize="15" FontAttributes="Bold" TextColor="#111827" />
+                            <Label Text="{Binding RecipeSummary}" FontSize="12" TextColor="#6B7280" />
+                        </VerticalStackLayout>
+                        <Label Grid.Column="1" Text="›" FontSize="22" TextColor="#9CA3AF" VerticalOptions="Center" />
+                    </Grid>
+                </Border>
+
+                <!-- Группы модификаторов (отдельная страница) -->
+                <Border Padding="14,12" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding OpenModifiersCommand}" />
+                    </Border.GestureRecognizers>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Группы модификаторов" FontSize="15" FontAttributes="Bold" TextColor="#111827" />
+                            <Label Text="{Binding ModifiersSummary}" FontSize="12" TextColor="#6B7280" />
+                        </VerticalStackLayout>
+                        <Label Grid.Column="1" Text="›" FontSize="22" TextColor="#9CA3AF" VerticalOptions="Center" />
+                    </Grid>
+                </Border>
+
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- Нижняя панель: Очистить / Сохранить -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10" Padding="12,8" BackgroundColor="White">
+            <Button Grid.Column="0" Text="Очистить"
+                    Command="{Binding ClearCommand}"
+                    BackgroundColor="#F3F4F6" TextColor="#374151"
+                    FontSize="14" Padding="10,12" CornerRadius="8" />
+            <Button Grid.Column="1" Text="Сохранить черновик"
+                    Command="{Binding SaveCommand}"
+                    BackgroundColor="#2563EB" TextColor="White"
+                    FontSize="14" FontAttributes="Bold" Padding="10,12" CornerRadius="8" />
+        </Grid>
+
+        <ActivityIndicator Grid.RowSpan="2"
+                           IsRunning="{Binding Editor.IsBusy}" IsVisible="{Binding Editor.IsBusy}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Color="#2563EB" />
+
+    </Grid>
+</ContentPage>

@@ -91,7 +91,7 @@ public sealed partial class TableDetailViewModel : ObservableObject
         }
     }
 
-    // --------------------- действия ---------------------
+    // действия
 
     [RelayCommand]
     private async Task RefreshAsync() => await RefreshStateAsync();

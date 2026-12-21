@@ -61,7 +61,7 @@ public sealed partial class OrderBoardService : ObservableObject, IOrderBoardSer
         _ = StartHubWithRetryAsync();
     }
 
-    // --------------------- загрузка ---------------------
+    // загрузка
 
     public async Task RefreshAsync()
     {

@@ -1,0 +1,90 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Restaurant.Mobile.ShefApp.ViewModels"
+             x:Class="Restaurant.Mobile.ShefApp.Views.AddModifierGroupPage"
+             x:DataType="vm:AddModifierGroupViewModel"
+             BackgroundColor="#F9FAFB"
+             Title="Новая группа">
+
+    <Grid RowDefinitions="*,Auto">
+
+        <ScrollView Grid.Row="0">
+            <VerticalStackLayout Padding="12,10" Spacing="10">
+
+                <Border Padding="10,6" Stroke="#FECACA" StrokeThickness="1" StrokeShape="RoundRectangle 6"
+                        BackgroundColor="#FEF2F2" IsVisible="{Binding HasError}">
+                    <Label Text="{Binding ErrorMessage}" FontSize="12" TextColor="#B91C1C" />
+                </Border>
+
+                <!-- Название -->
+                <Border Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Название группы *" FontSize="12" TextColor="#6B7280" />
+                        <Entry Text="{Binding Name}" Placeholder="Степень прожарки"
+                               TextColor="#111827" BackgroundColor="Transparent" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Min / Max -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Мин. выбор" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding MinText}" Keyboard="Numeric"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1" Padding="12,8" BackgroundColor="White" Stroke="#E5E7EB" StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Макс. выбор" FontSize="12" TextColor="#6B7280" />
+                            <Entry Text="{Binding MaxText}" Keyboard="Numeric"
+                                   TextColor="#111827" BackgroundColor="Transparent" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+
+                <!-- Опции -->
+                <Label Text="Опции" FontSize="12" TextColor="#6B7280" Margin="2,4,0,0" />
+                <CollectionView ItemsSource="{Binding Options}" SelectionMode="None">
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:AddModifierGroupViewModel+DraftOption">
+                            <Border Margin="0,2" Padding="10,6" BackgroundColor="White" Stroke="#E5E7EB"
+                                    StrokeThickness="1" StrokeShape="RoundRectangle 8">
+                                <Grid ColumnDefinitions="*,100,Auto" ColumnSpacing="8">
+                                    <Entry Grid.Column="0" Text="{Binding Name}" Placeholder="Medium"
+                                           TextColor="#111827" BackgroundColor="Transparent" />
+                                    <Entry Grid.Column="1" Text="{Binding PriceDeltaText}" Placeholder="0"
+                                           Keyboard="Numeric" TextColor="#111827" BackgroundColor="Transparent" />
+                                    <Button Grid.Column="2" Text="✕"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type vm:AddModifierGroupViewModel}}, Path=RemoveOptionCommand}"
+                                            CommandParameter="{Binding .}"
+                                            BackgroundColor="#FEE2E2" TextColor="#B91C1C"
+                                            FontSize="13" Padding="10,4" CornerRadius="6" WidthRequest="40" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+
+                <Button Text="+ Добавить опцию" Command="{Binding AddOptionCommand}"
+                        BackgroundColor="#F3F4F6" TextColor="#2563EB"
+                        FontSize="13" Padding="10,6" CornerRadius="6" HorizontalOptions="Start" />
+
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10" Padding="12,8" BackgroundColor="White">
+            <Button Grid.Column="0" Text="Отмена" Command="{Binding CancelCommand}"
+                    BackgroundColor="#F3F4F6" TextColor="#374151"
+                    FontSize="14" Padding="10,12" CornerRadius="8" />
+            <Button Grid.Column="1" Text="Создать" Command="{Binding SaveCommand}"
+                    BackgroundColor="#2563EB" TextColor="White"
+                    FontSize="14" FontAttributes="Bold" Padding="10,12" CornerRadius="8" />
+        </Grid>
+
+        <ActivityIndicator Grid.RowSpan="2"
+                           IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Color="#2563EB" />
+
+    </Grid>
+</ContentPage>

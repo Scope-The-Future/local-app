@@ -415,7 +415,7 @@ public sealed class BookingController : ControllerBase
         return Ok(overview);
     }
 
-    // ---------- хелперы ----------
+    //----- хелперы-----
 
     private sealed record TableRef(Guid RestaurantTableId, int Capacity);
 

@@ -291,7 +291,7 @@ public sealed class MenuController : ControllerBase
         return Ok(new DishImageDto(dishId, key));
     }
 
-    // ---------- хелперы ----------
+    //----- хелперы-----
 
     private static string? Validate(CreateDishRequest req)
     {
