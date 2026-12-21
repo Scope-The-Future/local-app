@@ -194,6 +194,12 @@ public sealed class BookingController : ControllerBase
         // но доске всё равно полезно пересчитать NextReservation; шлём единое событие состояния).
         await NotifyTableStatusChangedAsync(tableNumber, now, ct);
 
+        // Пуш: статус брони «создана» (old=null) — сайт/booking узнают о бронировании сразу.
+        await _notifier.NotifyReservationStatusChangedAsync(
+            reservation.TableReservationId, tableNumber,
+            oldStatus: null, newStatus: ReservationStatus.Confirmed,
+            reason: null, atUtc: now, ct);
+
         return CreatedAtAction(nameof(GetReservation), new { TableReservationId = reservation.TableReservationId }, dto);
     }
 
@@ -217,6 +223,7 @@ public sealed class BookingController : ControllerBase
         if (r.Status is ReservationStatus.Completed) return Conflict("Cannot cancel a completed reservation.");
         if (r.Status is ReservationStatus.NoShow) return Conflict("Cannot cancel a no-show reservation.");
 
+        var oldStatus = r.Status;   // для пуша статуса брони (до мутации!)
         var now = DateTime.UtcNow;
         r.Status = ReservationStatus.Cancelled;
         r.EndedAt = now;
@@ -227,6 +234,9 @@ public sealed class BookingController : ControllerBase
 
         var tableNumber = await TableNumberOfAsync(r.RestaurantTableId, ct);
         await NotifyTableStatusChangedAsync(tableNumber, now, ct);
+        await _notifier.NotifyReservationStatusChangedAsync(
+            TableReservationId, tableNumber,
+            oldStatus, ReservationStatus.Cancelled, req.Reason, now, ct);
 
         return Ok(await LoadReservationAsync(TableReservationId, ct));
     }
@@ -259,6 +269,7 @@ public sealed class BookingController : ControllerBase
         if (!allowed)
             return Conflict($"Transition {r.Status} → {req.Status} is not allowed.");
 
+        var oldStatus = r.Status;
         var now = DateTime.UtcNow;
         r.Status = req.Status;
         r.UpdatedAt = now;
@@ -270,6 +281,9 @@ public sealed class BookingController : ControllerBase
 
         var tableNumber = await TableNumberOfAsync(r.RestaurantTableId, ct);
         await NotifyTableStatusChangedAsync(tableNumber, now, ct);
+        await _notifier.NotifyReservationStatusChangedAsync(
+            TableReservationId, tableNumber,
+            oldStatus, req.Status, reason: null, atUtc: now, ct);
 
         return Ok(await LoadReservationAsync(TableReservationId, ct));
     }
@@ -415,7 +429,7 @@ public sealed class BookingController : ControllerBase
         return Ok(overview);
     }
 
-    // ---------- хелперы ----------
+    // хелперы
 
     private sealed record TableRef(Guid RestaurantTableId, int Capacity);
 
@@ -461,73 +475,81 @@ public sealed class BookingController : ControllerBase
         r.CreatedAt, r.UpdatedAt, r.EndedAt, r.CancelReason);
 
     /// <summary>Полный обзор стола на момент (для пуша TableStatusChanged/Created/CapacityChanged).
-    /// Повторяет логику ListTables, но для одного стола.</summary>
+    /// Повторяет логику ListTables, но для одного стола. ДВА простых запроса (стол + активная
+    /// бронь) вместо коррелированного подзапроса: EF транслирует коррелированный FirstOrDefault
+    /// в APPLY, который SQLite (тестовая среда) не поддерживает; плоские запросы одинаково
+    /// работают на Npgsql и SQLite. Та же семантика: активна Confirmed/Seated бронь с
+    /// StartsAt &lt;= moment &lt; EndsAt.</summary>
     private async Task<TableOverviewDto> BuildOverviewAsync(Guid restaurantTableId, DateTime moment, CancellationToken ct)
     {
-        var row = await (
-            from t in _db.RestaurantTables.AsNoTracking()
-            where t.RestaurantTableId == restaurantTableId
-            select new
-            {
-                t.Number,
-                t.Capacity,
-                Active = (from r in _db.TableReservations
-                          where r.RestaurantTableId == t.RestaurantTableId
-                             && (r.Status == ReservationStatus.Confirmed || r.Status == ReservationStatus.Seated)
-                             && r.StartsAt <= moment && moment < r.EndsAt
-                          select new TableReservationDto(
-                              r.TableReservationId, r.RestaurantTableId, t.Number, t.Capacity,
-                              r.StartsAt, r.EndsAt, r.DurationMinutes, r.Status,
-                              r.GuestName, r.GuestCount, r.Phone, r.Notes, r.OperationId,
-                              r.CreatedAt, r.UpdatedAt, r.EndedAt, r.CancelReason))
-                          .FirstOrDefault()
-            }).FirstOrDefaultAsync(ct);
+        var table = await _db.RestaurantTables.AsNoTracking()
+            .Where(t => t.RestaurantTableId == restaurantTableId)
+            .Select(t => new { t.Number, t.Capacity })
+            .FirstOrDefaultAsync(ct);
+        if (table is null)
+            return new TableOverviewDto("", 0, TableOccupancy.Free, null);
+
+        var active = await _db.TableReservations.AsNoTracking()
+            .Where(r => r.RestaurantTableId == restaurantTableId
+                && (r.Status == ReservationStatus.Confirmed || r.Status == ReservationStatus.Seated)
+                && r.StartsAt <= moment && moment < r.EndsAt)
+            .OrderBy(r => r.StartsAt)
+            .Select(r => new TableReservationDto(
+                r.TableReservationId, r.RestaurantTableId, table.Number, table.Capacity,
+                r.StartsAt, r.EndsAt, r.DurationMinutes, r.Status,
+                r.GuestName, r.GuestCount, r.Phone, r.Notes, r.OperationId,
+                r.CreatedAt, r.UpdatedAt, r.EndedAt, r.CancelReason))
+            .FirstOrDefaultAsync(ct);
 
         return new TableOverviewDto(
-            row!.Number,
-            row.Capacity,
-            row.Active?.Status switch
+            table.Number,
+            table.Capacity,
+            active?.Status switch
             {
                 ReservationStatus.Seated => TableOccupancy.Seated,
                 ReservationStatus.Confirmed => TableOccupancy.Reserved,
                 _ => TableOccupancy.Free,
             },
-            row.Active);
+            active);
     }
 
-    /// <summary>Все столы + занятость в момент (для ListTables).</summary>
+    /// <summary>Все столы + занятость в момент (для ListTables). Плоские запросы + склейка в
+    /// памяти (аналогично BuildOverviewAsync): без APPLY, совместимо с SQLite.</summary>
     private async Task<List<TableOverviewDto>> LoadOverviewRowsAsync(DateTime moment, CancellationToken ct)
     {
-        var rows = await (
-            from t in _db.RestaurantTables.AsNoTracking()
-            orderby t.Number
-            select new
-            {
+        var tables = await _db.RestaurantTables.AsNoTracking()
+            .OrderBy(t => t.Number)
+            .Select(t => new { t.RestaurantTableId, t.Number, t.Capacity })
+            .ToListAsync(ct);
+
+        var actives = await _db.TableReservations.AsNoTracking()
+            .Where(r => (r.Status == ReservationStatus.Confirmed || r.Status == ReservationStatus.Seated)
+                && r.StartsAt <= moment && moment < r.EndsAt)
+            .OrderBy(r => r.StartsAt)
+            .Select(r => new TableReservationDto(
+                r.TableReservationId, r.RestaurantTableId, r.Table!.Number, r.Table!.Capacity,
+                r.StartsAt, r.EndsAt, r.DurationMinutes, r.Status,
+                r.GuestName, r.GuestCount, r.Phone, r.Notes, r.OperationId,
+                r.CreatedAt, r.UpdatedAt, r.EndedAt, r.CancelReason))
+            .ToListAsync(ct);
+
+        // Первая (по StartsAt) активная бронь на каждый стол.
+        var activeByTable = new Dictionary<Guid, TableReservationDto>();
+        foreach (var r in actives)
+            if (!activeByTable.ContainsKey(r.RestaurantTableId))
+                activeByTable[r.RestaurantTableId] = r;
+
+        return tables
+            .Select(t => new TableOverviewDto(
                 t.Number,
                 t.Capacity,
-                Active = (from r in _db.TableReservations
-                          where r.RestaurantTableId == t.RestaurantTableId
-                             && (r.Status == ReservationStatus.Confirmed || r.Status == ReservationStatus.Seated)
-                             && r.StartsAt <= moment && moment < r.EndsAt
-                          select new TableReservationDto(
-                              r.TableReservationId, r.RestaurantTableId, t.Number, t.Capacity,
-                              r.StartsAt, r.EndsAt, r.DurationMinutes, r.Status,
-                              r.GuestName, r.GuestCount, r.Phone, r.Notes, r.OperationId,
-                              r.CreatedAt, r.UpdatedAt, r.EndedAt, r.CancelReason))
-                          .FirstOrDefault()
-            }).ToListAsync(ct);
-
-        return rows
-            .Select(x => new TableOverviewDto(
-                x.Number,
-                x.Capacity,
-                x.Active?.Status switch
+                activeByTable.GetValueOrDefault(t.RestaurantTableId)?.Status switch
                 {
                     ReservationStatus.Seated => TableOccupancy.Seated,
                     ReservationStatus.Confirmed => TableOccupancy.Reserved,
                     _ => TableOccupancy.Free,
                 },
-                x.Active))
+                activeByTable.GetValueOrDefault(t.RestaurantTableId)))
             .ToList();
     }
 

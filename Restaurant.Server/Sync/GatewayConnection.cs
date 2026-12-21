@@ -16,7 +16,13 @@ public sealed class GatewayConnection : BackgroundService
     private readonly ILogger<GatewayConnection> _log;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
+    // Диспетчер НЕ в конструкторе — иначе цикл GatewayConnection -> SyncRequestDispatcher
+    // -> GatewayConnection. Разрешаем лениво из скопа на каждый кадр (singleton, дёшево).
     private ClientWebSocket? _ws;
+
+    // Дедуп UpdateAvailable по notice_id (окно 64) — см. HandleUpdateAvailable.
+    private readonly object _updateNoticesLock = new();
+    private readonly Queue<string> _recentUpdateNotices = new();
 
     public GatewayConnection(
         IServiceScopeFactory scopes,
@@ -90,7 +96,6 @@ public sealed class GatewayConnection : BackgroundService
         if (string.IsNullOrWhiteSpace(cfg.GatewayWsUrl) || string.IsNullOrWhiteSpace(cfg.PointToken))
         {
             _state.SetDisconnected("ws_url_or_token_missing");
-            // Это не ошибка сети — конфигурация не заполнена. Ждём, покаfills через PUT /debug/point.
             _log.LogWarning("GatewayWsUrl or PointToken is empty in Points table; waiting for config");
             await Task.Delay(TimeSpan.FromSeconds(_opt.ReconnectMinSec), ct);
             return;
@@ -102,14 +107,14 @@ public sealed class GatewayConnection : BackgroundService
         await ws.ConnectAsync(new Uri(cfg.GatewayWsUrl!), ct);
         _log.LogInformation("WS connected to {Url}", cfg.GatewayWsUrl);
 
-        // 1. Handshake: hello в течение 10 сек, ждём hello_ok.
+        // 1. Handshake: hello в течение 10 сек, ждём hello_ok. protocol_version = 2.
         await SendFrameInternalAsync(new Frame
         {
             Hello = new Hello
             {
                 PointId = cfg.PointId.ToString(),
                 Token = cfg.PointToken!,
-                ProtocolVersion = 1
+                ProtocolVersion = 2
             }
         }, ct);
 
@@ -135,7 +140,6 @@ public sealed class GatewayConnection : BackgroundService
                 if (first.Error.Code == ErrorCode.AuthFailed)
                 {
                     _log.LogError("AUTH_FAILED — token likely revoked. Stopping reconnect until PointToken is updated in DB.");
-                    // Длинная пауза: ждём, пока токен перевыдадут и обновят в Points.
                     await Task.Delay(TimeSpan.FromMinutes(1), ct);
                 }
             }
@@ -153,7 +157,7 @@ public sealed class GatewayConnection : BackgroundService
         _log.LogInformation("Handshake OK: server_time={ServerTime}, heartbeat={Hb}s",
             serverTime, heartbeat.TotalSeconds);
 
-        // 2. Рабочий цикл. Шлюз шлёт ping — отвечаем pong.
+        // 2. Рабочий цикл. Шлюз шлёт ping — отвечаем pong; бизнес-кадры — в диспетчер.
         while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
         {
             using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -192,6 +196,7 @@ public sealed class GatewayConnection : BackgroundService
     {
         switch (frame.BodyCase)
         {
+            // Контрольные кадры
             case Frame.BodyOneofCase.Ping:
                 _state.TouchPing();
                 await SendFrameInternalAsync(new Frame { Pong = new Pong() }, ct);
@@ -200,9 +205,7 @@ public sealed class GatewayConnection : BackgroundService
                 _state.TouchPing();
                 break;
             case Frame.BodyOneofCase.UpdateAvailable:
-                // В MVP не используется (данные идут через REST). Логируем как признак.
-                _log.LogDebug("UpdateAvailable from gateway: kind={Kind} notice_id={Id}",
-                    frame.UpdateAvailable.Kind, frame.UpdateAvailable.NoticeId);
+                HandleUpdateAvailable(frame.UpdateAvailable);
                 break;
             case Frame.BodyOneofCase.Error:
                 _log.LogWarning("Gateway error: {Code} {Msg}", frame.Error.Code, frame.Error.Message);
@@ -212,11 +215,96 @@ public sealed class GatewayConnection : BackgroundService
                     _log.LogError("Auth failed in runtime — token likely revoked.");
                 }
                 break;
+            case Frame.BodyOneofCase.BusinessResponse:
+                HandleBusinessResponse(frame.BusinessResponse);
+                break;
+            case Frame.BodyOneofCase.DishImageUploadResult:
+                HandleImageUploadResult(frame.DishImageUploadResult);
+                break;
+
+            // Бизнес-запросы и события от шлюза — в диспетчер (LocalApi → BusinessResponse)
+            case Frame.BodyOneofCase.MenuRequest:
+            case Frame.BodyOneofCase.GetOrderStatus:
+            case Frame.BodyOneofCase.GetReservationStatus:
+            case Frame.BodyOneofCase.PlaceOnlineOrder:
+            case Frame.BodyOneofCase.PlaceReservation:
+            case Frame.BodyOneofCase.CancelReservation:
+            case Frame.BodyOneofCase.GetTablesAvailability:
+            case Frame.BodyOneofCase.OrderEvent:
+            case Frame.BodyOneofCase.MasterdataBatch:
+                try
+                {
+                    using var scope = _scopes.CreateScope();
+                    var dispatcher = scope.ServiceProvider.GetRequiredService<SyncRequestDispatcher>();
+                    await dispatcher.HandleAsync(frame, ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    _log.LogError(ex, "Dispatcher error for frame {Body}", frame.BodyCase);
+                }
+                break;
+
             case Frame.BodyOneofCase.None:
             default:
-                _log.LogWarning("Unknown frame body: {Body}", frame.BodyCase);
+                _log.LogWarning("Unknown/ignored frame body: {Body}", frame.BodyCase);
                 break;
         }
+    }
+
+    /// <summary>
+    /// UpdateAvailable — уведомление об обновлении ПО точки (kind/version/notice_id).
+    /// Раньше падал в debug и «Unknown/ignored». Дедуп по notice_id (окно 64): шлюз может
+    /// слать одно уведомление несколько раз на реконнектах — считаем уникальные.
+    /// </summary>
+    private void HandleUpdateAvailable(UpdateAvailable u)
+    {
+        bool isNew;
+        lock (_updateNoticesLock)
+        {
+            isNew = !_recentUpdateNotices.Contains(u.NoticeId);
+            if (isNew)
+            {
+                _recentUpdateNotices.Enqueue(u.NoticeId);
+                if (_recentUpdateNotices.Count > 64) _recentUpdateNotices.Dequeue();
+            }
+        }
+        if (!isNew) return;
+
+        _state.IncUpdateAvailable();
+        _log.LogInformation("Update available from gateway: kind={Kind} version={Version} notice_id={Id}",
+            u.Kind, u.HasVersion ? u.Version : null, u.NoticeId);
+    }
+
+    /// <summary>
+    /// BusinessResponse — ответ шлюза на наш запрос (MenuSnapshot/OrderEventAck и т.п.).
+    /// Раньше падал в default «Unknown/ignored frame body»: ошибки сохранения снапшота
+    /// в menu-service терялись молча. Успех — debug (шуметь нечем), ошибка — warning.
+    /// </summary>
+    private void HandleBusinessResponse(BusinessResponse br)
+    {
+        _state.IncBusinessResponse(br.Success);
+        if (br.Success)
+        {
+            _log.LogDebug("BusinessResponse ok: request={Id} operation={Op}", br.RequestId, br.Operation);
+        }
+        else
+        {
+            _log.LogWarning("BusinessResponse error: request={Id} operation={Op} code={Code} msg={Msg}",
+                br.RequestId, br.Operation, br.ErrorCode, br.Message);
+        }
+    }
+
+    /// <summary>DishImageUploadResult — результат загрузки фото: будим ждущего отправителя.</summary>
+    private void HandleImageUploadResult(DishImageUploadResult result)
+    {
+        using var scope = _scopes.CreateScope();
+        var sender = scope.ServiceProvider.GetService<DishImageUploadSender>();
+        if (sender is null)
+        {
+            _log.LogDebug("DishImageUploadResult ignored (no uploader registered): request={Id}", result.RequestId);
+            return;
+        }
+        sender.CompleteResult(result);
     }
 
     private async Task SendFrameInternalAsync(Frame frame, CancellationToken ct)

@@ -188,18 +188,21 @@ public sealed class MenuController : ControllerBase
                 return BadRequest($"Modifier groups not found: {string.Join(", ", missing)}.");
         }
 
-        // Фото (опционально): сохраняем через IDishImageStore → ImageKey.
+        // Фото (опционально): сохраняем через IDishImageStore → ImageKey. dishId генерируем
+        // ЗАРАНЕЕ — один и тот же идентификатор нужен и фото (очередь загрузки в облако),
+        // и создаваемой сущности.
+        var dishId = Guid.CreateVersion7();
         string? imageKey = null;
         if (form.TryGetImagePart("image", out var img))
         {
-            imageKey = await _images.SaveAsync(img!.Value.Stream, img.Value.ContentType, ct);
+            imageKey = await _images.SaveAsync(dishId, img!.Value.Stream, img.Value.ContentType, ct);
         }
 
         var now = DateTime.UtcNow;
         var dish = new Dish
         {
-            DishId = Guid.CreateVersion7(),
-            Code = req.Code,
+            DishId = dishId,
+          Code = req.Code,
             Name = req.Name.Trim(),
             NameEn = req.NameEn,
             Description = req.Description,
@@ -280,7 +283,7 @@ public sealed class MenuController : ControllerBase
         if (!form.TryGetImagePart("image", out var img))
             return BadRequest("Image part 'image' is required.");
 
-        var key = await _images.SaveAsync(img!.Value.Stream, img.Value.ContentType, ct);
+        var key = await _images.SaveAsync(dishId, img!.Value.Stream, img.Value.ContentType, ct);
         if (key is null)
             return BadRequest("Image is empty.");
 
@@ -291,7 +294,7 @@ public sealed class MenuController : ControllerBase
         return Ok(new DishImageDto(dishId, key));
     }
 
-    // ---------- хелперы ----------
+    // хелперы
 
     private static string? Validate(CreateDishRequest req)
     {

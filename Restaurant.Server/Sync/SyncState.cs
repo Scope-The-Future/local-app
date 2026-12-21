@@ -14,6 +14,9 @@ public sealed class SyncState
     private long _incomingApplied;
     private long _incomingDuplicate;
     private long _incomingRejected;
+    private long _updateAvailable;
+    private long _businessResponses;
+    private long _businessResponseErrors;
 
     public bool IsConnected => _isConnected;
     public DateTimeOffset? LastHelloOk => ToOffset(_lastHelloOkTicks);
@@ -27,6 +30,13 @@ public sealed class SyncState
     public long IncomingApplied => Interlocked.Read(ref _incomingApplied);
     public long IncomingDuplicate => Interlocked.Read(ref _incomingDuplicate);
     public long IncomingRejected => Interlocked.Read(ref _incomingRejected);
+
+    /// <summary>Уникальных UpdateAvailable от шлюза (дедуп по notice_id в GatewayConnection).</summary>
+    public long UpdateAvailable => Interlocked.Read(ref _updateAvailable);
+
+    /// <summary>BusinessResponse от шлюза: всего / с ошибкой.</summary>
+    public long BusinessResponses => Interlocked.Read(ref _businessResponses);
+    public long BusinessResponseErrors => Interlocked.Read(ref _businessResponseErrors);
 
     public void SetConnected()
     {
@@ -55,6 +65,12 @@ public sealed class SyncState
     public void IncIncomingApplied() => Interlocked.Increment(ref _incomingApplied);
     public void IncIncomingDuplicate() => Interlocked.Increment(ref _incomingDuplicate);
     public void IncIncomingRejected() => Interlocked.Increment(ref _incomingRejected);
+    public void IncUpdateAvailable() => Interlocked.Increment(ref _updateAvailable);
+    public void IncBusinessResponse(bool success)
+    {
+        Interlocked.Increment(ref _businessResponses);
+        if (!success) Interlocked.Increment(ref _businessResponseErrors);
+    }
 
     private static DateTimeOffset? ToOffset(long ticks) =>
         ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);

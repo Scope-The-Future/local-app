@@ -26,7 +26,7 @@ public interface IOrderBoardService
     bool HasError { get; }
 
     /// <summary>Перезагрузка состояния (кнопка «Обновить» / старт / реконнект)</summary>
-    Task RefreshAsync();
+    Task RefreshAsync(bool quiet);
 
     /// <summary>Отметить «Подано»: Ready→Served через REST. Если вся строка — весь заказ, подаются все его готовые позиции.</summary>
     Task MarkServedAsync(ReadyToServeRow row);

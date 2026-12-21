@@ -14,13 +14,38 @@ builder.Services.AddDbContext<AppDbContext>(opt =>
     opt.UseNpgsql(builder.Configuration.GetConnectionString("PostgresConnection")!));
 
 builder.Services.AddControllers()
-    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
+    .AddControllersAsServices();
 
 builder.Services.AddSignalR();
-builder.Services.AddSingleton<IOrderHubNotifier, OrderHubNotifier>();
-builder.Services.AddSingleton<IBookingHubNotifier, BookingHubNotifier>();
 
-builder.Services.AddSingleton<IDishImageStore, LocalDishImageStore>();
+builder.Services.AddSingleton<OrderHubNotifier>();
+builder.Services.AddSingleton<IOrderHubNotifier>(sp =>
+    new OrderHubNotifierWithSync(
+        sp.GetRequiredService<OrderHubNotifier>(),
+        sp.GetRequiredService<IServiceScopeFactory>(),
+        sp.GetRequiredService<GatewayConnection>(),
+        sp.GetRequiredService<SyncState>(),
+        sp.GetRequiredService<ILogger<OrderHubNotifierWithSync>>()));
+
+builder.Services.AddSingleton<BookingHubNotifier>();
+builder.Services.AddSingleton<IBookingHubNotifier>(sp =>
+    new BookingHubNotifierWithSync(
+        sp.GetRequiredService<BookingHubNotifier>(),
+        sp.GetRequiredService<IServiceScopeFactory>(),
+        sp.GetRequiredService<GatewayConnection>(),
+        sp.GetRequiredService<ILogger<BookingHubNotifierWithSync>>()));
+
+builder.Services.AddSingleton<IDishImageStore>(sp => new DishImageStoreWithCloudUpload(
+    new LocalDishImageStore(
+        sp.GetRequiredService<IConfiguration>(),
+        sp.GetRequiredService<ILogger<LocalDishImageStore>>()),
+    sp.GetRequiredService<DishImageUploadSender>(),
+    sp.GetRequiredService<ILogger<DishImageStoreWithCloudUpload>>()));
+
+
+builder.Services.AddSingleton<DishImageUploadSender>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DishImageUploadSender>());
 
 
 builder.Services.AddCors(o => o.AddPolicy("HubClient", b =>
@@ -46,10 +71,10 @@ builder.Services.AddHttpClient("fleet", c =>
 
 
 builder.Services.AddSingleton<SyncState>();
+builder.Services.AddSingleton<LocalApi>();
+builder.Services.AddSingleton<SyncRequestDispatcher>();
 builder.Services.AddSingleton<GatewayConnection>();
-
 builder.Services.AddHostedService(sp => sp.GetRequiredService<GatewayConnection>());
-
 builder.Services.AddSingleton<OutboxSender>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<OutboxSender>());
 

@@ -181,6 +181,13 @@ public sealed class RecordingBookingNotifier : IBookingHubNotifier
     public FakeBookingHubClient Client { get; }
     public RecordingBookingNotifier(FakeBookingHubClient client) => Client = client;
 
+    /// <summary>Записанные смены статуса брони (у события нет локального hub-клиента — оно облако-only).</summary>
+    public sealed record ReservationStatusRecord(
+        Guid ReservationId, string TableNumber, ReservationStatus? OldStatus,
+        ReservationStatus NewStatus, string? Reason, DateTime AtUtc);
+
+    public List<ReservationStatusRecord> ReservationStatus { get; } = new();
+
     public Task NotifyTableStatusChangedAsync(string tableNumber, TableOverviewDto table, DateTime atUtc, CancellationToken ct = default)
     { Client.TableStatusChanged(new TableStatusChangedEvent(tableNumber, table, atUtc)); return Task.CompletedTask; }
 
@@ -192,6 +199,15 @@ public sealed class RecordingBookingNotifier : IBookingHubNotifier
 
     public Task NotifyTableCapacityChangedAsync(string tableNumber, TableOverviewDto table, DateTime atUtc, CancellationToken ct = default)
     { Client.TableCapacityChanged(new TableCapacityChangedEvent(tableNumber, table, atUtc)); return Task.CompletedTask; }
+
+    public Task NotifyReservationStatusChangedAsync(
+        Guid reservationId, string tableNumber,
+        ReservationStatus? oldStatus, ReservationStatus newStatus,
+        string? reason, DateTime atUtc, CancellationToken ct = default)
+    {
+        ReservationStatus.Add(new ReservationStatusRecord(reservationId, tableNumber, oldStatus, newStatus, reason, atUtc));
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>System-Under-Test: свежая SQLite-БД + recording-нотификатор + OrderController.</summary>

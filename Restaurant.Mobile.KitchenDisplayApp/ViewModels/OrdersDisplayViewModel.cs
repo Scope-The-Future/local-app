@@ -20,6 +20,7 @@ public sealed partial class OrdersDisplayViewModel : ObservableObject
     private readonly Dictionary<Guid, KitchenTicket> _tickets = new();
     private readonly Dictionary<Guid, OrderDto> _orders = new();
     private readonly LaneViewModel[] _lanes;
+    private bool _hubWasConnected;                       // для отличия реконнекта от первого коннекта
 
     [ObservableProperty] public partial LaneViewModel Queued { get; set; }
     [ObservableProperty] public partial LaneViewModel Cooking { get; set; }
@@ -54,7 +55,16 @@ public sealed partial class OrdersDisplayViewModel : ObservableObject
         _hub.OrderItemStatusChanged += (_, e) => OnOrderItemStatusChanged(e);
         _hub.OrderStatusChanged += (_, e) => OnOrderStatusChanged(e);
         _hub.OrderCancelled += (_, e) => OnOrderCancelled(e);
-        _hub.ConnectionChanged += (_, s) => OnConn(s);
+        _hub.ConnectionChanged += (_, s) =>
+        {
+            OnConn(s);
+            // Реконнект = окно потерянных пушей (SignalR не восстанавливает события,
+            // отправленные пока соединения не было): перезагружаем доску, иначе
+            // новые заказы не появляются до ручного «Обновить».
+            if (s is HubConnectionState.Connected && _hubWasConnected)
+                _ = LoadAsync();
+            if (s is HubConnectionState.Connected) _hubWasConnected = true;
+        };
 
         // Таймер возраста карточек (каждую секунду) — на UI-потоке.
         Device.StartTimer(TimeSpan.FromSeconds(1), () =>
@@ -288,9 +298,16 @@ public sealed partial class OrdersDisplayViewModel : ObservableObject
 
     private void OnOrderItemStatusChanged(OrderItemStatusChangedEvent e)
     {
-        OnUi(() =>
+        OnUi(async () =>
         {
-            if (!_tickets.TryGetValue(e.ItemId, out var t)) return;
+            if (!_tickets.TryGetValue(e.ItemId, out var t))
+            {
+                // Карточки нет (пропущен OrderCreated при реконнекте): без подтяжки
+                // событие молча игнорировалось и позиция не появлялась до ручного
+                // «Обновить». Тянем заказ и применяем смену статуса.
+                await PullMissingOrderAsync(e.OrderId);
+                if (!_tickets.TryGetValue(e.ItemId, out t)) return;
+            }
             // Served/Cancelled на доске не показываются → убираем карточку.
             if (e.NewStatus is OrderItemStatus.Served or OrderItemStatus.Cancelled)
             {
@@ -306,11 +323,36 @@ public sealed partial class OrdersDisplayViewModel : ObservableObject
 
     private void OnOrderStatusChanged(OrderStatusChangedEvent e)
     {
-        OnUi(() =>
+        OnUi(async () =>
         {
             if (e.NewStatus is OrderStatus.Cancelled or OrderStatus.Paid)
+            {
                 RemoveOrderTickets(e.OrderId);
+                return;
+            }
+            // Нетерминальная смена статуса заказа, которого нет на доске:
+            // заказ мог прийти мимо нас — тянем и показываем его позиции.
+            if (!_orders.ContainsKey(e.OrderId))
+                await PullMissingOrderAsync(e.OrderId);
         });
+    }
+
+    /// <summary>Самовосстановление доски: подтянуть заказ по REST и добавить его
+    /// активные позиции на доску. Вызывается из обработчиков событий хаба,
+    /// когда событие ссылается на неизвестную доске позицию/заказ.</summary>
+    private async Task PullMissingOrderAsync(Guid orderId)
+    {
+        if (_orders.ContainsKey(orderId)) return;
+        try
+        {
+            var r = await _api.GetAsync(orderId, CancellationToken.None);
+            if (r.IsSuccessStatusCode && r.Content is { } o)
+            {
+                _orders[o.OrderId] = o;
+                AddItems(o, o.Items);
+            }
+        }
+        catch (Exception ex) { SetError("Подгрузка заказа не удалась: " + ex.Message); }
     }
 
     private void OnOrderCancelled(OrderCancelledEvent e)

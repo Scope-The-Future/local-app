@@ -80,7 +80,7 @@ public sealed class BookingSut : IDisposable
 
 public class BookingTests
 {
-    // ----------------- Reserve -----------------
+    //------- Reserve-------
 
     [Fact]
     public async Task Reserve_HappyPath_Returns201_Confirmed()
@@ -115,9 +115,20 @@ public class BookingTests
     public async Task Reserve_AboveMaxDuration_Returns400()
     {
         using var sut = new BookingSut();
-        var req = new CreateReservationRequest(Guid.NewGuid(), DateTime.UtcNow.AddMinutes(30), 300); // 5h > 4h
+        var req = new CreateReservationRequest(Guid.NewGuid(), DateTime.UtcNow.AddMinutes(30), 750); // 12.5h > MaxReservationHours(12)
         var result = await sut.Controller.Reserve("1", req, default);
         Assert.Equal(400, result.Status());
+    }
+
+    [Fact]
+    public async Task Reserve_FiveHours_WithinOneToTwelveRange_Returns201()
+    {
+        // 5h — валидная длительность по контракту точки (Min=1ч, Max=12ч; комментарий
+        // старого теста предполагал максимум 4ч — устаревшая константа).
+        using var sut = new BookingSut();
+        var req = new CreateReservationRequest(Guid.NewGuid(), DateTime.UtcNow.AddMinutes(30), 300);
+        var result = await sut.Controller.Reserve("1", req, default);
+        Assert.Equal(201, result.Status());
     }
 
     [Fact]
@@ -217,7 +228,7 @@ public class BookingTests
         Assert.Equal(201, result.Status());
     }
 
-    // ----------------- Cancel -----------------
+    //------- Cancel-------
 
     [Fact]
     public async Task Cancel_Confirmed_Returns200_Cancelled_WithReason()
@@ -273,7 +284,7 @@ public class BookingTests
         Assert.Equal(201, result.Status()); // стол свободен после отмены
     }
 
-    // ----------------- Availability -----------------
+    //------- Availability-------
 
     [Fact]
     public async Task Availability_FreeTable_ReturnsTrue_NoConflict()
@@ -328,7 +339,7 @@ public class BookingTests
         Assert.Equal(404, result.Status());
     }
 
-    // ----------------- Table state -----------------
+    //------- Table state-------
 
     [Fact]
     public async Task State_FreeTable_ReturnsFree()
@@ -386,7 +397,7 @@ public class BookingTests
         Assert.Equal(404, result.Status());
     }
 
-    // ----------------- SetStatus (жизненный цикл) -----------------
+    //------- SetStatus (жизненный цикл)-------
 
     [Fact]
     public async Task Status_ConfirmedToSeated_Returns200()
@@ -456,7 +467,7 @@ public class BookingTests
         Assert.Equal(404, result.Status());
     }
 
-    // ----------------- List -----------------
+    //------- List-------
 
     [Fact]
     public async Task ListReservations_ReturnsForTable_SortedByStart()
@@ -526,15 +537,18 @@ public class BookingHubTests
     public async Task Reserve_PushesTableStatusChanged()
     {
         using var sut = new BookingSut();
-        var start = DateTime.UtcNow.AddMinutes(30);
+        var start = DateTime.UtcNow.AddMinutes(30);     // будущее: стол СЕЙЧАС свободен
         var req = new CreateReservationRequest(Guid.NewGuid(), start, 90, GuestName: "Иванов", GuestCount: 2);
 
         await sut.Controller.Reserve("1", req, default);
 
         var e = Assert.Single(sut.Client.StatusChanged);
         Assert.Equal("1", e.TableNumber);
-        Assert.Equal(TableOccupancy.Reserved, e.Table.Occupancy);
-        Assert.NotNull(e.Table.ActiveReservation);
+        // Занятость — на момент now (семантика контроллера, см. комментарий в Reserve):
+        // бронь на будущее не делает стол занятым сейчас; событие всё равно шлётся —
+        // доске нужно пересчитать следующую бронь.
+        Assert.Equal(TableOccupancy.Free, e.Table.Occupancy);
+        Assert.Null(e.Table.ActiveReservation);
     }
 
     [Fact]
@@ -555,7 +569,8 @@ public class BookingHubTests
     public async Task Status_Seated_PushesTableStatusChanged_Seated()
     {
         using var sut = new BookingSut();
-        var r = sut.SeedReservation(BookingTestIds.Table1, DateTime.UtcNow.AddMinutes(30), 90);
+        // Окно уже началось (момент now внутри), иначе посаженная бронь не «активна» сейчас.
+        var r = sut.SeedReservation(BookingTestIds.Table1, DateTime.UtcNow.AddMinutes(-10), 90);
 
         await sut.Controller.SetStatus(r.TableReservationId, new SetReservationStatusRequest(ReservationStatus.Seated), default);
 
