@@ -404,19 +404,21 @@ public sealed class LocalApi
     // События заказов от шлюза (OrderEvent: онлайн-оплата/отмена)
 
     /// <summary>
-    /// Онлайн-оплата: заказ, оплаченный на сайте, закрывается на точке (Paid + ClosedAt).
+    /// Онлайн-оплата: факт оплаты фиксируется (идемпотентно, inbox-строкой), но заказ
+    /// закрывается (Paid + ClosedAt) ТОЛЬКО из Served — по матрице контроллера. Оплата
+    /// в процессе готовки НЕ снимает заказ с конвейера: дисплей кухни показывает только
+    /// Accepted/Cooking/Ready, терминальный Paid сделал бы заказ невидимым для кухни
+    /// и необратимым (из Paid переходов нет) — гость оплатил заранее, но блюдо ещё
+    /// готовится. Событие о закрытии (served -> paid) уйдёт в облако в конце обслуживания.
     /// Поиск заказа — трёхуровневый:
     /// 1) по облачному order_id (рабочий путь: шлюз положил заказ через PlaceOnlineOrder);
     /// 2) по operation_id из payload (облако добавляет его в _add_paid_outbox — одна строка
     ///    на их стороне; локально готовы уже сейчас);
     /// 3) заказа нет вовсе (облако пока не вызывает place_online_order — отчёт, п.1):
-    ///    гость УЖЕ оплатил, поэтому создаём заказ прямо из payload (items/table_number/covers),
-    ///    идемпотентно по OperationId = operation_id || облачный order_id — ретрай события
-    ///    найдёт созданный заказ по fallback-поиску и не задублирует.
-    /// Reimplemented (а не через OrderController.SetOrderStatus): матрица переходов контроллера
-    /// допускает только Served -> Paid (зал платит ПОСЛЕ обслуживания), онлайн-заказ предоплачен
-    /// ДО подачи — закрываем из любого живого статуса. Пуш статуса идёт через декоратор
-    /// нотификатора (outbox + WS OrderStatusChanged) — облако узнаёт сразу.
+    ///    создаём ЖИВОЙ заказ (Accepted) из payload (items/table_number/covers) — кухню он
+    ///    виден, конвейер работает; оплата уже зафиксирована в облаке. Идемпотентно по
+    ///    OperationId = operation_id || облачный order_id: ретрай события найдёт созданный
+    ///    заказ по fallback-поиску и не задублирует.
     /// </summary>
     public async Task<Result<OrderDto>> ApplyOrderPaidAsync(
         Guid orderId, OnlineOrderEventPayload? payload, long dedupeId, CancellationToken ct)
@@ -437,10 +439,10 @@ public sealed class LocalApi
             order = await db.Orders.Include(o => o.Items)
                 .FirstOrDefaultAsync(o => o.OperationId == operationLookup, ct);
 
-        // Заказа нет — создаём оплаченный онлайн-заказ из payload (см. резюме выше).
+        // Заказа нет — создаём ЖИВОЙ онлайн-заказ из payload (см. резюме выше).
         if (order is null && payload is { Items.Count: > 0 })
         {
-            var created = await CreatePaidOnlineOrderFromPayloadAsync(
+            var created = await CreateOnlineOrderFromPayloadAsync(
                 db, notifier, orderId, payload, dedupeId, ct);
             if (created is not null)
                 return Result<OrderDto>.Ok(created);
@@ -466,34 +468,62 @@ public sealed class LocalApi
             return Result<OrderDto>.Fail("conflict", "Cannot pay a cancelled order");
         }
 
+        // Заказ ещё ОБСЛУЖИВАЕТСЯ (New/Accepted/Cooking/Ready): фиксируем оплату, конвейер
+        // не трогаем — кухня продолжает готовить, дисплей продолжает показывать. Закрытие
+        // случится в конце обслуживания (Served -> Paid).
+        if (order.Status != OrderStatus.Served)
+        {
+            var now = DateTime.UtcNow;
+            // Inbox-строка пишется ТЕМ ЖЕ SaveChanges — применение и фиксация идемпотентности
+            // атомарны: ретрай события получит duplicate, а не повторную попытку закрытия.
+            db.IncomingUpdates.Add(new IncomingUpdate
+            {
+                UpdateId = dedupeId,
+                Kind = InboxKinds.OrderEvent,
+                ReceivedAt = now,
+                AppliedAt = now,
+                Status = IncomingStatus.Applied,
+                LastError = null
+            });
+            await db.SaveChangesAsync(ct);
+            _log.LogInformation(
+                "order_paid: order {Id} stays live ({Status}); payment is recorded in the cloud, kitchen keeps cooking",
+                order.OrderId, order.Status);
+            return Result<OrderDto>.Ok((await LoadFullAsync(db, order.OrderId, ct))!);
+        }
+
+        // Обслуживание завершено: закрываем как оплаченный (штатный Served -> Paid).
         var oldStatus = order.Status;
-        var now = DateTime.UtcNow;
+        var closedAt = DateTime.UtcNow;
         order.Status = OrderStatus.Paid;
-        order.ClosedAt = now;
-        // Inbox-строка пишется ТЕМ ЖЕ SaveChanges — применение и фиксация идемпотентности атомарны.
+        order.ClosedAt = closedAt;
         db.IncomingUpdates.Add(new IncomingUpdate
         {
             UpdateId = dedupeId,
             Kind = InboxKinds.OrderEvent,
-            ReceivedAt = now,
-            AppliedAt = now,
+            ReceivedAt = closedAt,
+            AppliedAt = closedAt,
             Status = IncomingStatus.Applied,
             LastError = null
         });
         await db.SaveChangesAsync(ct);
 
-        var dto = await LoadFullAsync(db, orderId, ct);
-        await notifier.NotifyOrderStatusChangedAsync(orderId, oldStatus, OrderStatus.Paid, now, ct);
+        var dto = await LoadFullAsync(db, order.OrderId, ct);
+        await notifier.NotifyOrderStatusChangedAsync(order.OrderId, oldStatus, OrderStatus.Paid, closedAt, ct);
         return Result<OrderDto>.Ok(dto!);
     }
 
     /// <summary>
-    /// Восстановительный путь order_paid: создать уже ОПЛАЧЕННЫЙ онлайн-заказ из payload.
+    /// Восстановительный путь order_paid: создать ЖИВОЙ (Accepted) онлайн-заказ из payload.
+    /// Создавать его сразу Paid нельзя: Paid терминален — дисплей кухни показывает только
+    /// Accepted/Cooking/Ready, и заказ, «рождённый оплаченным», кухня бы не увидела и не
+    /// смогла готовить (из Paid переходов нет). Оплата уже зафиксирована в облаке — точке
+    /// нужен только рабочий конвейер; закроется заказ штатно в конце (Served -> Paid).
     /// Позиции с несуществующими блюдами пропускаются с warning (гость оплатил всё —
     /// отказ целиком лишил бы кухню остальных позиций); пустым результат = null.
     /// Идемпотентность: inbox-строка (dedupeId) пишется тем же SaveChanges, что и заказ.
     /// </summary>
-    private async Task<OrderDto?> CreatePaidOnlineOrderFromPayloadAsync(
+    private async Task<OrderDto?> CreateOnlineOrderFromPayloadAsync(
         AppDbContext db, IOrderHubNotifier notifier,
         Guid cloudOrderId, OnlineOrderEventPayload payload, long dedupeId, CancellationToken ct)
     {
@@ -523,10 +553,10 @@ public sealed class LocalApi
             TableId = tableId,
             Covers = payload.Covers,
             Source = OrderSource.Online,
-            // Оплачен сразу — событие и значит «гость заплатил»; тот же терминальный статус,
-            // который ApplyOrderPaidAsync выставляет найденному заказу.
-            Status = OrderStatus.Paid,
-            ClosedAt = now,
+            // Живой заказ: кухне виден (KDS: Accepted/Cooking/Ready), конвейер работает.
+            // Оплата зафиксирована в облаке (событие и значит «гость заплатил»); локально
+            // заказ закроется в конце обслуживания штатным Served -> Paid.
+            Status = OrderStatus.Accepted,
             CreatedBy = null,
             TotalAmount = 0m,
             // Ретрай события найдёт этот заказ по OperationId (fallback-поиск в ApplyOrderPaidAsync).
@@ -569,9 +599,10 @@ public sealed class LocalApi
         await db.SaveChangesAsync(ct);
 
         var dto = await LoadFullAsync(db, order.OrderId, ct);
-        // Кухня узнаёт о заказе (Created), облако — о закрытии (accepted->paid).
+        // Кухня узнаёт о заказе (Created, статус accepted — сразу в очередь готовки).
+        // Отдельного status_changed не шлём: заказ рождается accepted (это и есть его
+        // начальное состояние), а оплата — облачный факт, не смена кухонного статуса.
         await notifier.NotifyOrderCreatedAsync(order.OrderId, dto!, now);
-        await notifier.NotifyOrderStatusChangedAsync(order.OrderId, OrderStatus.Accepted, OrderStatus.Paid, now, ct);
         return dto;
     }
 

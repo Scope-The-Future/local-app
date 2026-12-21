@@ -312,6 +312,10 @@ public sealed class OrderController : ControllerBase
         // (без этого отмена видна только на инициировавшем её дисплее).
         await _notifier.NotifyItemStatusChangedAsync(item.OrderId, itemId, oldStatus, OrderItemStatus.Cancelled, now);
 
+        // Отмена могла завершить заказ (последняя активная позиция снята) —
+        // пробуем продвинуть статус ЗАКАЗА (нотификация внутри, если продвинулся).
+        await TryAdvanceOrderStatusAsync(item.OrderId, now, ct);
+
         return Ok(await LoadItemAsync(itemId, ct));
     }
 
@@ -366,6 +370,10 @@ public sealed class OrderController : ControllerBase
 
         // Один запрос → статус сохранён И нотификация отправлена (await = гарантия отправки до ответа).
         await _notifier.NotifyItemStatusChangedAsync(item.OrderId, itemId, oldStatus, req.Status, now);
+
+        // Кухня двигает позиции, а не заказ: статус ЗАКАЗА выводим из позиций
+        // (готовится/готов/выдан) — иначе облако и сайт никогда не узнают о прогрессе.
+        await TryAdvanceOrderStatusAsync(item.OrderId, now, ct);
 
         return Ok(await LoadItemAsync(itemId, ct));
     }
@@ -478,4 +486,46 @@ public sealed class OrderController : ControllerBase
         => order.TotalAmount = order.Items
             .Where(i => i.Status != OrderItemStatus.Cancelled)
             .Sum(i => i.UnitPrice * i.Qty);
+
+    // === Статус ЗАКАЗА из статусов позиций ===
+    // Кухня/официанты двигают ТОЛЬКО позиции (order-items/{id}/status); эндпоинт
+    // orders/{id}/status никто не вызывает. Без вывода статуса заказа из позиций
+    // order.status_changed никогда не эмитится → облако и сайт не видят прогресс
+    // («заказ вечно Передан на кухню»). Правило только-вперёд; смешанное состояние
+    // (часть позиций Ready, часть Accepted) статус заказа не трогает.
+    private static readonly OrderStatus[] OrderStatusRank =
+        { OrderStatus.New, OrderStatus.Accepted, OrderStatus.Cooking, OrderStatus.Ready, OrderStatus.Served };
+
+    private async Task TryAdvanceOrderStatusAsync(Guid orderId, DateTime now, CancellationToken ct)
+    {
+        var order = await _db.Orders.Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.OrderId == orderId, ct);
+        if (order is null) return;
+        if (order.Status is OrderStatus.Cancelled or OrderStatus.Paid) return;
+
+        var target = DerivedOrderStatus(order.Items);
+        if (target is null) return;
+        if (Array.IndexOf(OrderStatusRank, target) <= Array.IndexOf(OrderStatusRank, order.Status)) return;
+
+        var oldStatus = order.Status;
+        order.Status = target.Value;
+        await _db.SaveChangesAsync(ct);
+
+        // Через декоратор: хаб (дисплеи) + outbox + WS-push в облако (order.status_changed).
+        await _notifier.NotifyOrderStatusChangedAsync(orderId, oldStatus, target.Value, now);
+    }
+
+    private static OrderStatus? DerivedOrderStatus(IReadOnlyCollection<OrderItem> items)
+    {
+        var active = items
+            .Where(i => i.Status is not (OrderItemStatus.Served or OrderItemStatus.Cancelled))
+            .ToList();
+        if (active.Count == 0)
+            // Всё закрыто: выдан, если хоть что-то подали; полностью отменённый заказ
+            // остаётся как есть (закрытие по отмене — прерогатива CancelOrder).
+            return items.Any(i => i.Status == OrderItemStatus.Served) ? OrderStatus.Served : null;
+        if (active.Any(i => i.Status == OrderItemStatus.InProgress)) return OrderStatus.Cooking;
+        if (active.All(i => i.Status == OrderItemStatus.Ready)) return OrderStatus.Ready;
+        return null;
+    }
 }

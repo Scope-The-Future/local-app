@@ -21,6 +21,7 @@ public sealed partial class OrderBoardService : ObservableObject, IOrderBoardSer
     private readonly Dictionary<Guid, WaiterItemRow> _itemIndex = new();
     private readonly HashSet<Guid> _expanded = new();   // раскрытые заказы (переживает перестройку)
     private readonly HashSet<Guid> _inFlight = new();   // itemId / orderId в REST-вызове «Подано»
+    private bool _hubWasConnected;                       // для отличия реконнекта от первого коннекта
 
     public ObservableCollection<WaiterOrderRow> ActiveOrders { get; } = new();
     public ObservableCollection<ReadyToServeRow> ReadyItems { get; } = new();
@@ -48,7 +49,16 @@ public sealed partial class OrderBoardService : ObservableObject, IOrderBoardSer
         _hub.OrderItemStatusChanged += (_, e) => OnOrderItemStatusChanged(e);
         _hub.OrderStatusChanged += (_, e) => OnOrderStatusChanged(e);
         _hub.OrderCancelled += (_, e) => OnOrderCancelled(e);
-        _hub.ConnectionChanged += (_, s) => OnConn(s);
+        _hub.ConnectionChanged += (_, s) =>
+        {
+            OnConn(s);
+            // Реконнект = окно потерянных пушей (SignalR не доставляет события,
+            // отправленные пока соединения не было). Перезагружаем доску тихо,
+            // иначе она «замораживается» до ручного обновления.
+            if (s is HubConnectionState.Connected && _hubWasConnected)
+                _ = RefreshAsync(quiet: true);
+            if (s is HubConnectionState.Connected) _hubWasConnected = true;
+        };
 
         _ = InitializeAsync();
     }
@@ -61,11 +71,13 @@ public sealed partial class OrderBoardService : ObservableObject, IOrderBoardSer
         _ = StartHubWithRetryAsync();
     }
 
-    //----------- загрузка-----------
+    // загрузка
 
-    public async Task RefreshAsync()
+    /// <summary>Перезагрузка доски. quiet=true — фоновая (после реконнекта хаба):
+    /// без индикатора IsBusy, чтобы не мигал UI.</summary>
+    public async Task RefreshAsync(bool quiet = false)
     {
-        IsBusy = true;
+        if (!quiet) IsBusy = true;
         try
         {
             var listResp = await _api.ListAsync(null, null, CancellationToken.None);
@@ -179,34 +191,23 @@ public sealed partial class OrderBoardService : ObservableObject, IOrderBoardSer
         {
             try
             {
-                if (_orderRows.TryGetValue(e.OrderId, out var row))
+                if (!_orderRows.TryGetValue(e.OrderId, out var row))
                 {
-                    foreach (var item in e.AddedItems)
-                    {
-                        if (item.Status is OrderItemStatus.Served or OrderItemStatus.Cancelled) continue;
-                        if (_itemIndex.ContainsKey(item.OrderItemId)) continue;
-                        var ir = new WaiterItemRow(item.OrderItemId, item.MenuItemName, item.Qty,
-                            item.Course, item.Seat, item.Notes, item.Status);
-                        _itemIndex[item.OrderItemId] = ir;
-                        row.AttachItem(ir);
-                    }
-                    RebuildAll();
+                    // Заказ не на доске (пропущен OrderCreated): подтягиваем целиком —
+                    // добавленные позиции уже внутри; локально прикреплять нечего.
+                    await PullMissingOrderAsync(e.OrderId);
+                    return;
                 }
-                else
+                foreach (var item in e.AddedItems)
                 {
-                    var r = await _api.GetAsync(e.OrderId, CancellationToken.None);
-                    if (r.IsSuccessStatusCode && r.Content is { } o
-                        && o.Status is OrderStatus.Accepted or OrderStatus.Cooking or OrderStatus.Ready
-                        && !_orderRows.ContainsKey(o.OrderId))
-                    {
-                        var nr = BuildRow(o);
-                        if (nr.Items.Count > 0)
-                        {
-                            _orderRows[o.OrderId] = nr;
-                            RebuildAll();
-                        }
-                    }
+                    if (item.Status is OrderItemStatus.Served or OrderItemStatus.Cancelled) continue;
+                    if (_itemIndex.ContainsKey(item.OrderItemId)) continue;
+                    var ir = new WaiterItemRow(item.OrderItemId, item.MenuItemName, item.Qty,
+                        item.Course, item.Seat, item.Notes, item.Status);
+                    _itemIndex[item.OrderItemId] = ir;
+                    row.AttachItem(ir);
                 }
+                RebuildAll();
             }
             catch (Exception ex) { SetError("Подгрузка заказа: " + ex.Message); }
         });
@@ -214,9 +215,16 @@ public sealed partial class OrderBoardService : ObservableObject, IOrderBoardSer
 
     private void OnOrderItemStatusChanged(OrderItemStatusChangedEvent e)
     {
-        OnUi(() =>
+        OnUi(async () =>
         {
-            if (!_itemIndex.TryGetValue(e.ItemId, out var item)) return;
+            if (!_itemIndex.TryGetValue(e.ItemId, out var item))
+            {
+                // Позиция неизвестна доске (пропущен OrderCreated при реконнекте):
+                // без этого событие молча игнорировалось и заказ «не существовал»
+                // до ручного обновления. Подтягиваем заказ и применяем смену.
+                await PullMissingOrderAsync(e.OrderId);
+                if (!_itemIndex.TryGetValue(e.ItemId, out item)) return;
+            }
             item.Status = e.NewStatus;
             RebuildAll();
         });
@@ -224,12 +232,43 @@ public sealed partial class OrderBoardService : ObservableObject, IOrderBoardSer
 
     private void OnOrderStatusChanged(OrderStatusChangedEvent e)
     {
-        OnUi(() =>
+        OnUi(async () =>
         {
             // Терминальные статусы заказа — снять с доски
             if (e.NewStatus is OrderStatus.Served or OrderStatus.Paid or OrderStatus.Cancelled)
+            {
                 RemoveOrder(e.OrderId);
+                return;
+            }
+            // Нетерминальная смена статуса заказа, которого нет на доске:
+            // заказ мог прийти мимо нас (потерянный OrderCreated) — показываем его.
+            if (!_orderRows.ContainsKey(e.OrderId))
+                await PullMissingOrderAsync(e.OrderId);
         });
+    }
+
+    /// <summary>Самовосстановление доски: подтянуть заказ по REST и добавить на доску,
+    /// если у него есть активные позиции. Вызывается из обработчиков событий хаба,
+    /// когда событие ссылается на неизвестный доске заказ/позицию.</summary>
+    private async Task PullMissingOrderAsync(Guid orderId)
+    {
+        if (_orderRows.ContainsKey(orderId)) return;
+        try
+        {
+            var r = await _api.GetAsync(orderId, CancellationToken.None);
+            if (r.IsSuccessStatusCode && r.Content is { } o
+                && o.Status is OrderStatus.Accepted or OrderStatus.Cooking or OrderStatus.Ready
+                && !_orderRows.ContainsKey(o.OrderId))
+            {
+                var row = BuildRow(o);
+                if (row.Items.Count > 0)
+                {
+                    _orderRows[o.OrderId] = row;
+                    RebuildAll();
+                }
+            }
+        }
+        catch (Exception ex) { SetError("Подгрузка заказа: " + ex.Message); }
     }
 
     private void OnOrderCancelled(OrderCancelledEvent e)
