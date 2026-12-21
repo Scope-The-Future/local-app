@@ -23,6 +23,7 @@ public sealed class SyncSocketSut : IAsyncDisposable
 
     public FakeGateway Gateway { get; }
     public SyncState State { get; } = new();
+    public DishImageUploadSender UploadSender => _sp.GetRequiredService<DishImageUploadSender>();
     public Guid PointId { get; } = Guid.CreateVersion7();
     public FakeOrderHubClient HubClient { get; } = new();
     public FakeBookingHubClient BookingClient { get; } = new();
@@ -91,6 +92,10 @@ public sealed class SyncSocketSut : IAsyncDisposable
         services.AddSingleton<LocalApi>();
         services.AddSingleton<SyncRequestDispatcher>();
         services.AddSingleton<GatewayConnection>();
+
+        // Отправитель фото блюд: регистрируем (GatewayConnection прокидывает ему Result-кадры),
+        // но НЕ стартуем как hosted — тесты гоняют UploadAsync вручную.
+        services.AddSingleton<DishImageUploadSender>();
 
         var opt = new SyncOptions
         {

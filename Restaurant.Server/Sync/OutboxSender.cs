@@ -15,7 +15,12 @@ namespace Restaurant.Server.Sync;
 public sealed class OutboxSender : BackgroundService
 {
     private static readonly JsonSerializerOptions Snake =
-        new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+        new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+            // Тело уходит в Fleet Sync как есть: кириллица без \uXXXX (читаемость в логах).
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
 
     private readonly IServiceScopeFactory _scopes;
     private readonly SyncOptions _opt;
@@ -96,15 +101,36 @@ public sealed class OutboxSender : BackgroundService
             return;
         }
 
+        // Контракт Fleet Sync: OutboxEventRequest.data — dict. Раньше битая/пустая DataJson
+        // либо валила весь цикл ("" → JsonException в SendOnceAsync), либо убивала пакет
+        // 400 invalid_body. Теперь: не-объект помечаем Failed (invalid_data_json) и шлём
+        // остальные события пакета.
+        var prepared = new List<(OutboxEvent Event, JsonObject Data)>(batch.Count);
+        foreach (var e in batch)
+        {
+            var data = TryParseDataJson(e.DataJson);
+            if (data is null)
+            {
+                e.Status = OutboxStatus.Failed;
+                e.LastError = "invalid_data_json";
+                _log.LogError("Outbox event {Id} has non-object DataJson; marked Failed, rest of batch continues",
+                    e.OutboxEventId);
+                continue;
+            }
+            prepared.Add((e, data));
+        }
+        await db.SaveChangesAsync(ct);
+        if (prepared.Count == 0) return;
+
         var body = new
         {
             point_id = point.PointId,
-            events = batch.Select(e => new
+            events = prepared.Select(p => new
             {
-                event_id = e.OutboxEventId,
-                type = e.Type,
-                occurred_at = FormatUtc(e.OccurredAt),
-                data = JsonNode.Parse(e.DataJson) ?? JsonValue.Create("")
+                event_id = p.Event.OutboxEventId,
+                type = p.Event.Type,
+                occurred_at = FormatUtc(p.Event.OccurredAt),
+                data = (JsonNode)p.Data
             }).ToArray()
         };
 
@@ -200,10 +226,8 @@ public sealed class OutboxSender : BackgroundService
         switch (status)
         {
             case System.Net.HttpStatusCode.BadRequest:
-            case System.Net.HttpStatusCode.Unauthorized:
-            case System.Net.HttpStatusCode.Forbidden:
             case System.Net.HttpStatusCode.RequestEntityTooLarge:
-                // Конфигурация/токен/тело — повторы не помогут. Failed.
+                // Тело события не пройдёт валидацию контракта никогда. Failed.
                 foreach (var e in batch)
                 {
                     e.Status = OutboxStatus.Failed;
@@ -211,6 +235,17 @@ public sealed class OutboxSender : BackgroundService
                 }
                 _log.LogError("Outbox send failed permanently: {Status} {Code} {Body}",
                     (int)status, extractErrCode, errBody);
+                break;
+
+            case System.Net.HttpStatusCode.Unauthorized:
+            case System.Net.HttpStatusCode.Forbidden:
+                // 403 source_not_allowed — вызов не из разрешённой VPN-подсети; 401 token_invalid —
+                // токен отсутствует/отозван. ОБА чинятся на лету (VPN-конфиг / обновление
+                // PointToken в Points) — раньше один такой ответ помечал пакет Failed НАВСЕГДА,
+                // и события терялись до ручного вмешательства. Теперь ретраим с backoff.
+                ScheduleRetry(batch, extractErrCode ?? code);
+                _log.LogWarning("Outbox unauthorized/forbidden (retrying — fix VPN subnet or PointToken): {Status} {Code}",
+                    (int)status, extractErrCode);
                 break;
 
             case System.Net.HttpStatusCode.Conflict:
@@ -260,6 +295,21 @@ public sealed class OutboxSender : BackgroundService
     {
         if (dt.Kind != DateTimeKind.Utc) dt = DateTime.SpecifyKind(dt, DateTimeKind.Utc);
         return dt.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+    }
+
+    /// <summary>data контракта — dict: пусто/нет → {}, не-объект или битый JSON → null
+    /// (событие Failed, пакет продолжает отправку). Проверка локальная — до HTTP.</summary>
+    private static JsonObject? TryParseDataJson(string? dataJson)
+    {
+        if (string.IsNullOrWhiteSpace(dataJson)) return new JsonObject();
+        try
+        {
+            return JsonNode.Parse(dataJson) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private sealed record OutboxResult(Guid EventId, string Status, string? ErrorCode);

@@ -32,6 +32,89 @@ public sealed class LocalApi
         return Unwrap(ar).Value;
     }
 
+    /// <summary>
+    /// Items для MenuSnapshot: поля каталога + точечный слой (is_available/local_price/
+    /// stop_list/modifier_options), который ждёт menu-service (normalize_snapshot).
+    /// null — нет активного меню (снапшот не отправляем). Пустой список — меню есть, но
+    /// блюд нет: menu-service отвергает items=[] (invalid_menu), поэтому снапшот тоже
+    /// не отправляем (вызывающий решает, отвечать ли ошибкой).
+    /// </summary>
+    public async Task<IReadOnlyList<MenuSnapshotItemDto>?> GetMenuSnapshotItemsAsync(CancellationToken ct)
+    {
+        var menu = await GetMenuAsync(ct);
+        if (menu is null) return null;
+
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        // Каталог: та же выборка, что MenuController.Get (Approved, по категории/имени).
+        var dishes = await db.Dishes.AsNoTracking()
+            .Where(d => d.Status == PublicationStatus.Approved)
+            .OrderBy(d => d.Category).ThenBy(d => d.Name)
+            .Select(d => new
+            {
+                d.DishId, d.Code, d.Name, d.NameEn, d.Description,
+                d.ItemType, d.Category, d.Station, d.Status,
+                d.BasePrice, d.VatRate, d.PaymentSubject,
+                d.AgeRestriction, d.AbvPercent, d.CookTimeMin, d.ImageKey,
+                d.Allergens, d.MayContain, d.Additives, d.Tags,
+                d.ContainsGmo, d.IsChildrenMenu, d.CanDeliver,
+                d.Version, d.UpdatedAt,
+                Groups = d.DishModifierGroups.Select(dmg => dmg.ModifierGroupId).ToList()
+            })
+            .ToListAsync(ct);
+
+        if (dishes.Count == 0) return Array.Empty<MenuSnapshotItemDto>();
+
+        // Точечный слой: три плоских запроса (overrides, стоп-лист, опции модификаторов)
+        // — без коррелированных подзапросов (совместимо и с Npgsql, и с SQLite-тестами).
+        var overrides = await db.MenuOverrides.AsNoTracking()
+            .Select(o => new { o.DishId, o.IsAvailable, o.LocalPrice })
+            .ToListAsync(ct);
+        var overrideByDish = overrides.ToDictionary(o => o.DishId);
+
+        var stopped = await db.StopList.AsNoTracking()
+            .Select(s => s.MenuItemId)
+            .ToListAsync(ct);
+        var stoppedSet = new HashSet<Guid>(stopped);
+
+        var options = await (
+            from dmg in db.DishModifierGroups.AsNoTracking()
+            join o in db.ModifierOptions.AsNoTracking() on dmg.ModifierGroupId equals o.ModifierGroupId
+            where dmg.Dish.Status == PublicationStatus.Approved
+            orderby o.Group.Name, o.Name
+            select new
+            {
+                dmg.DishId,
+                o.ModifierOptionId,
+                o.ModifierGroupId,
+                o.Name,
+                o.PriceDelta,
+                o.AddsAllergens
+            })
+            .ToListAsync(ct);
+        var optionsByDish = options
+            .GroupBy(o => o.DishId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<MenuSnapshotModifierOptionDto>)g.Select(o => new MenuSnapshotModifierOptionDto(
+                    o.ModifierOptionId, o.ModifierGroupId, o.Name, o.PriceDelta, o.AddsAllergens)).ToList());
+
+        return dishes.Select(d => new MenuSnapshotItemDto(
+            d.DishId, d.Code, d.Name, d.NameEn, d.Description,
+            d.ItemType, d.Category, d.Station, d.Status,
+            d.BasePrice, d.VatRate, d.PaymentSubject,
+            d.AgeRestriction, d.AbvPercent, d.CookTimeMin, d.ImageKey,
+            d.Allergens, d.MayContain, d.Additives, d.Tags,
+            d.ContainsGmo, d.IsChildrenMenu, d.CanDeliver,
+            d.Version, d.UpdatedAt, d.Groups,
+            overrideByDish.TryGetValue(d.DishId, out var ov) ? ov.IsAvailable : true,
+            overrideByDish.TryGetValue(d.DishId, out ov) ? ov.LocalPrice : null,
+            stoppedSet.Contains(d.DishId),
+            optionsByDish.TryGetValue(d.DishId, out var opts) ? opts : Array.Empty<MenuSnapshotModifierOptionDto>()
+        )).ToList();
+    }
+
     public async Task<OrderDto?> GetOrderAsync(Guid orderId, CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
@@ -265,6 +348,13 @@ public sealed class LocalApi
         var overview = await BuildTableOverviewAsync(db, table.RestaurantTableId, table.Number, table.Capacity, now, ct);
         await notifier.NotifyTableStatusChangedAsync(table.Number, overview, now, ct);
 
+        // Статус брони «создана» (old=null) — тот же контракт, что и из контроллера
+        // (Reserve); диспетчер больше не пушит это сам — один путь для HTTP и WS.
+        await notifier.NotifyReservationStatusChangedAsync(
+            reservation.TableReservationId, table.Number,
+            oldStatus: null, newStatus: ReservationStatus.Confirmed,
+            reason: null, atUtc: now, ct);
+
         return Result<TableReservationDto>.Ok(dto);
     }
 
@@ -287,7 +377,7 @@ public sealed class LocalApi
             return Result<TableReservationDto>.Ok(await LoadReservationDtoAsync(db, reservationId, ct));
         }
 
-        var oldStatus = r.Status;   // для WS-пуша ReservationStatusChanged (confirmed|seated)
+        var oldStatus = r.Status;   // для пуша статуса брони (booking-service)
         var now = DateTime.UtcNow;
         r.Status = ReservationStatus.Cancelled;
         r.EndedAt = now;
@@ -303,20 +393,33 @@ public sealed class LocalApi
         var overview = await BuildTableOverviewAsync(db, r.RestaurantTableId, table.Number, table.Capacity, now, ct);
         await notifier.NotifyTableStatusChangedAsync(table.Number, overview, now, ct);
 
-        // Message = старый статус брони (lowercase) — диспетчер кладёт его в old_status кадра.
-        return new Result<TableReservationDto>(dto, null, oldStatus.ToString().ToLowerInvariant());
+        // Статус брони «отменена» с причиной — тот же контракт, что из контроллера (Cancel).
+        await notifier.NotifyReservationStatusChangedAsync(
+            reservationId, table.Number,
+            oldStatus, ReservationStatus.Cancelled, reason, now, ct);
+
+        return Result<TableReservationDto>.Ok(dto);
     }
 
     // События заказов от шлюза (OrderEvent: онлайн-оплата/отмена)
 
     /// <summary>
     /// Онлайн-оплата: заказ, оплаченный на сайте, закрывается на точке (Paid + ClosedAt).
+    /// Поиск заказа — трёхуровневый:
+    /// 1) по облачному order_id (рабочий путь: шлюз положил заказ через PlaceOnlineOrder);
+    /// 2) по operation_id из payload (облако добавляет его в _add_paid_outbox — одна строка
+    ///    на их стороне; локально готовы уже сейчас);
+    /// 3) заказа нет вовсе (облако пока не вызывает place_online_order — отчёт, п.1):
+    ///    гость УЖЕ оплатил, поэтому создаём заказ прямо из payload (items/table_number/covers),
+    ///    идемпотентно по OperationId = operation_id || облачный order_id — ретрай события
+    ///    найдёт созданный заказ по fallback-поиску и не задублирует.
     /// Reimplemented (а не через OrderController.SetOrderStatus): матрица переходов контроллера
     /// допускает только Served -> Paid (зал платит ПОСЛЕ обслуживания), онлайн-заказ предоплачен
     /// ДО подачи — закрываем из любого живого статуса. Пуш статуса идёт через декоратор
     /// нотификатора (outbox + WS OrderStatusChanged) — облако узнаёт сразу.
     /// </summary>
-    public async Task<Result<OrderDto>> ApplyOrderPaidAsync(Guid orderId, long dedupeId, CancellationToken ct)
+    public async Task<Result<OrderDto>> ApplyOrderPaidAsync(
+        Guid orderId, OnlineOrderEventPayload? payload, long dedupeId, CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -327,6 +430,26 @@ public sealed class LocalApi
 
         var order = await db.Orders.Include(o => o.Items)
             .FirstOrDefaultAsync(o => o.OrderId == orderId, ct);
+
+        // Fallback-поиск по operation_id (payload.operation_id либо облачный order_id).
+        var operationLookup = payload?.OperationId ?? orderId;
+        if (order is null)
+            order = await db.Orders.Include(o => o.Items)
+                .FirstOrDefaultAsync(o => o.OperationId == operationLookup, ct);
+
+        // Заказа нет — создаём оплаченный онлайн-заказ из payload (см. резюме выше).
+        if (order is null && payload is { Items.Count: > 0 })
+        {
+            var created = await CreatePaidOnlineOrderFromPayloadAsync(
+                db, notifier, orderId, payload, dedupeId, ct);
+            if (created is not null)
+                return Result<OrderDto>.Ok(created);
+
+            await MarkIncomingAsync(db, InboxKinds.OrderEvent, dedupeId, IncomingStatus.Rejected,
+                "order not found and payload items are not resolvable", ct);
+            return Result<OrderDto>.Fail("not_found", "Order not found");
+        }
+
         if (order is null)
         {
             await MarkIncomingAsync(db, InboxKinds.OrderEvent, dedupeId, IncomingStatus.Rejected, "order not found", ct);
@@ -361,16 +484,106 @@ public sealed class LocalApi
 
         var dto = await LoadFullAsync(db, orderId, ct);
         await notifier.NotifyOrderStatusChangedAsync(orderId, oldStatus, OrderStatus.Paid, now, ct);
-        return Result<OrderDto>.Ok(dto);
+        return Result<OrderDto>.Ok(dto!);
+    }
+
+    /// <summary>
+    /// Восстановительный путь order_paid: создать уже ОПЛАЧЕННЫЙ онлайн-заказ из payload.
+    /// Позиции с несуществующими блюдами пропускаются с warning (гость оплатил всё —
+    /// отказ целиком лишил бы кухню остальных позиций); пустым результат = null.
+    /// Идемпотентность: inbox-строка (dedupeId) пишется тем же SaveChanges, что и заказ.
+    /// </summary>
+    private async Task<OrderDto?> CreatePaidOnlineOrderFromPayloadAsync(
+        AppDbContext db, IOrderHubNotifier notifier,
+        Guid cloudOrderId, OnlineOrderEventPayload payload, long dedupeId, CancellationToken ct)
+    {
+        var itemIds = payload.Items.Select(i => i.MenuItemId).Distinct().ToList();
+        var dishes = await ResolveDishesAsync(db, itemIds, ct);
+        var skipped = itemIds.Except(dishes.Keys).ToList();
+        if (skipped.Count > 0)
+            _log.LogWarning("order_paid fallback: menu items not found locally, skipped: {Ids}",
+                string.Join(", ", skipped));
+        if (dishes.Count == 0)
+            return null;
+
+        Guid? tableId = null;
+        if (!string.IsNullOrWhiteSpace(payload.TableNumber))
+        {
+            tableId = await db.RestaurantTables.AsNoTracking()
+                .Where(t => t.Number == payload.TableNumber)
+                .Select(t => (Guid?)t.RestaurantTableId)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        var now = DateTime.UtcNow;
+        var order = new Order
+        {
+            OrderId = Guid.CreateVersion7(),
+            Number = (await db.Orders.AsNoTracking().MaxAsync(o => (int?)o.Number, ct) ?? 0) + 1,
+            TableId = tableId,
+            Covers = payload.Covers,
+            Source = OrderSource.Online,
+            // Оплачен сразу — событие и значит «гость заплатил»; тот же терминальный статус,
+            // который ApplyOrderPaidAsync выставляет найденному заказу.
+            Status = OrderStatus.Paid,
+            ClosedAt = now,
+            CreatedBy = null,
+            TotalAmount = 0m,
+            // Ретрай события найдёт этот заказ по OperationId (fallback-поиск в ApplyOrderPaidAsync).
+            OperationId = payload.OperationId ?? cloudOrderId,
+            CreatedAt = now,
+            Items = new()
+        };
+
+        foreach (var ri in payload.Items.Where(i => dishes.ContainsKey(i.MenuItemId)))
+        {
+            var s = dishes[ri.MenuItemId];
+            order.Items.Add(new OrderItem
+            {
+                OrderItemId = Guid.CreateVersion7(),
+                MenuItemId = ri.MenuItemId,
+                StationId = s.StationId,
+                DishName = s.Name,
+                UnitPrice = s.UnitPrice,
+                Qty = ri.Qty,
+                Course = ri.Course,
+                Seat = ri.Seat,
+                Notes = ri.Notes,
+                Status = OrderItemStatus.Accepted,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+        }
+
+        RecomputeTotal(order);
+        db.Orders.Add(order);
+        db.IncomingUpdates.Add(new IncomingUpdate
+        {
+            UpdateId = dedupeId,
+            Kind = InboxKinds.OrderEvent,
+            ReceivedAt = now,
+            AppliedAt = now,
+            Status = IncomingStatus.Applied,
+            LastError = null
+        });
+        await db.SaveChangesAsync(ct);
+
+        var dto = await LoadFullAsync(db, order.OrderId, ct);
+        // Кухня узнаёт о заказе (Created), облако — о закрытии (accepted->paid).
+        await notifier.NotifyOrderCreatedAsync(order.OrderId, dto!, now);
+        await notifier.NotifyOrderStatusChangedAsync(order.OrderId, OrderStatus.Accepted, OrderStatus.Paid, now, ct);
+        return dto;
     }
 
     /// <summary>
     /// Отмена онлайн-заказа гостем: переиспользует OrderController.CancelOrder (та же логика
     /// отмены позиций/пересчёта/нотификации), но с pre-check статуса, чтобы ретрай события
-    /// шлюза возвращал duplicate, а не конфликт.
+    /// шлюза возвращал duplicate, а не конфликт. Поиск: order_id, затем OperationId
+    /// (payload.operation_id || облачный order_id — закрывает и отмену заказа, созданного
+    /// восстановительным путём из order_paid).
     /// </summary>
     public async Task<Result<OrderDto>> CancelOrderForGatewayAsync(
-        Guid orderId, string? reason, long dedupeId, CancellationToken ct)
+        Guid orderId, Guid? operationIdHint, string? reason, long dedupeId, CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -378,8 +591,21 @@ public sealed class LocalApi
         if (await IsDuplicateAsync(db, InboxKinds.OrderEvent, dedupeId, ct))
             return Result<OrderDto>.Fail("duplicate", "Event already applied");
 
+        var orderIdToUse = orderId;
+        var exists = await db.Orders.AsNoTracking().AnyAsync(o => o.OrderId == orderId, ct);
+        if (!exists)
+        {
+            var operationLookup = operationIdHint ?? orderId;
+            var fallbackId = await db.Orders.AsNoTracking()
+                .Where(o => o.OperationId == operationLookup)
+                .Select(o => (Guid?)o.OrderId)
+                .FirstOrDefaultAsync(ct);
+            if (fallbackId is { } fid)
+                orderIdToUse = fid;
+        }
+
         var status = await db.Orders.AsNoTracking()
-            .Where(o => o.OrderId == orderId)
+            .Where(o => o.OrderId == orderIdToUse)
             .Select(o => (OrderStatus?)o.Status)
             .FirstOrDefaultAsync(ct);
         if (status is null)
@@ -410,7 +636,7 @@ public sealed class LocalApi
         });
 
         var c = scope.ServiceProvider.GetRequiredService<OrderController>();
-        var ar = await c.CancelOrder(orderId, new CancelRequest(reason), ct);
+        var ar = await c.CancelOrder(orderIdToUse, new CancelRequest(reason), ct);
         var u = Unwrap(ar);
         return new Result<OrderDto>(u.Value, u.ErrorCode, u.Message);
     }
@@ -776,6 +1002,29 @@ public static class InboxKinds
     public const string OrderEvent = "order_event";
     public const string Masterdata = "masterdata";
 }
+
+/// <summary>
+/// Payload события order.paid из order-service (_add_paid_outbox): {order_id, created_at,
+/// total, payment_status, table_number, covers, items: [{dish_id, quantity, unit_price,
+/// course, seat, notes, modifiers}]}. operation_id сейчас облако НЕ кладёт (см. отчёт
+/// несовпадений, п.2) — поле опционально: когда облако добавит его, локальный
+/// fallback-поиск заработает без изменений здесь.
+/// </summary>
+public sealed record OnlineOrderEventPayload(
+    Guid? OperationId,
+    string? TableNumber,
+    short? Covers,
+    IReadOnlyList<OnlineOrderItemSpec> Items);
+
+/// <summary>Позиция заказа из payload события (dish_id+quantity у облака; локально —
+/// menu_item_id+qty, как в CreateOrderItemRequest).</summary>
+public sealed record OnlineOrderItemSpec(
+    Guid MenuItemId,
+    int Qty,
+    short? Course,
+    short? Seat,
+    string? Notes);
+
 
 /// <summary>Статусы строк inbox (IncomingUpdates.Status).</summary>
 public static class IncomingStatus

@@ -101,6 +101,70 @@ public sealed class GatewaySocketTests
     }
 
     [Fact]
+    public async Task UpdateAvailable_CountedOncePerNoticeId()
+    {
+        var (gateway, sut) = await StartAsync();
+        await using var sutOwner = sut;
+        await using var gatewayOwner = gateway;
+        await sut.WaitConnectedAsync(TimeSpan.FromSeconds(10));
+
+        // Раньше кадр падал в debug-лог («Unknown/ignored»). Теперь: уникальные notice_id
+        // считаются (SyncState.UpdateAvailable), дубли от шлюза на реконнектах — нет.
+        await gateway.SendFrameAsync(new Frame
+        {
+            UpdateAvailable = new UpdateAvailable { Kind = "software", Version = 5, NoticeId = "n-1" }
+        });
+        await gateway.SendFrameAsync(new Frame
+        {
+            UpdateAvailable = new UpdateAvailable { Kind = "software", Version = 5, NoticeId = "n-1" }
+        });
+        await gateway.SendFrameAsync(new Frame
+        {
+            UpdateAvailable = new UpdateAvailable { Kind = "config", NoticeId = "n-2" }
+        });
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (DateTime.UtcNow < deadline && sut.State.UpdateAvailable < 2)
+            await Task.Delay(50);
+
+        Assert.Equal(2, sut.State.UpdateAvailable);
+    }
+
+    [Fact]
+    public async Task BusinessResponse_FromGateway_CountedAndErrorsTracked()
+    {
+        var (gateway, sut) = await StartAsync();
+        await using var sutOwner = sut;
+        await using var gatewayOwner = gateway;
+        await sut.WaitConnectedAsync(TimeSpan.FromSeconds(10));
+
+        // Ответы шлюза на наши запросы (например, сохранение MenuSnapshot в menu-service).
+        // Раньше — «Unknown/ignored frame body»; ошибки сохранения терялись молча.
+        await gateway.SendFrameAsync(new Frame
+        {
+            BusinessResponse = new BusinessResponse
+            {
+                RequestId = "r1", Operation = "menu_snapshot", Success = true
+            }
+        });
+        await gateway.SendFrameAsync(new Frame
+        {
+            BusinessResponse = new BusinessResponse
+            {
+                RequestId = "r2", Operation = "menu_snapshot", Success = false,
+                ErrorCode = "invalid_menu", Message = "payload.items must be a non-empty list"
+            }
+        });
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (DateTime.UtcNow < deadline && sut.State.BusinessResponses < 2)
+            await Task.Delay(50);
+
+        Assert.Equal(2, sut.State.BusinessResponses);
+        Assert.Equal(1, sut.State.BusinessResponseErrors);
+    }
+
+    [Fact]
     public async Task GatewayClosesConnection_PointReconnectsAndRehandshakes()
     {
         var (gateway, sut) = await StartAsync();

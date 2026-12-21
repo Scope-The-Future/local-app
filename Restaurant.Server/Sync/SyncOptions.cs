@@ -24,4 +24,10 @@ public sealed class SyncOptions
 
     /// <summary>Потолок backoff для reconnect WS, сек</summary>
     public int ReconnectMaxSec { get; set; } = 60;
+
+    /// <summary>Таймаут ожидания DishImageUploadResult на одно фото, сек</summary>
+    public int ImageUploadResultTimeoutSec { get; set; } = 60;
+
+    /// <summary>Попыток загрузки одного фото (потом error-лог; файл остаётся на точке)</summary>
+    public int ImageUploadMaxAttempts { get; set; } = 3;
 }

@@ -36,6 +36,9 @@ public sealed class GatewayBusinessRequestTests
         await using var gatewayOwner = gateway;
         sut.SeedMenu(version: 7);
 
+        // Группа модификаторов «Сахар» + привязка к борщу — для modifier_options в снапшоте.
+        SeedModifierGroup(sut, TestIds.Borsch, "Сахар", 10m);
+
         var rid = Rid();
         await gateway.SendFrameAsync(new Frame
         {
@@ -57,11 +60,90 @@ public sealed class GatewayBusinessRequestTests
             i.StructValue.Fields["dish_id"].StringValue == TestIds.Borsch.ToString()
             && i.StructValue.Fields["name"].StringValue == "Борщ");
 
+        // Точечный слой (menu-service: normalize_snapshot) — раньше снапшот уходил «голым»
+        // каталогом: сайт видел всё доступным по базовым ценам.
+        ById(items, TestIds.Borsch, out var borsch);
+        Assert.True(borsch.Fields["is_available"].BoolValue);
+        Assert.False(borsch.Fields["stop_list"].BoolValue);
+        Assert.False(borsch.Fields.ContainsKey("local_price"));   // null не пишется (WhenWritingNull)
+
+        ById(items, TestIds.Unavailable, out var ravioli);
+        Assert.False(ravioli.Fields["is_available"].BoolValue);   // MenuOverride.IsAvailable=false
+
+        ById(items, TestIds.Stopped, out var tea);
+        Assert.True(tea.Fields["stop_list"].BoolValue);           // строка в StopList
+
+        // modifier_options: группа, привязанная к борщу в этом тесте (сеем ниже)
+        Assert.True(borsch.Fields["modifier_options"].ListValue.Values.Count == 1);
+        var modifier = borsch.Fields["modifier_options"].ListValue.Values[0].StructValue.Fields;
+        Assert.Equal("Сахар", modifier["name"].StringValue);
+        Assert.Equal(10, (int)modifier["price_delta"].NumberValue);
+
         var br = (await WaitBusinessAsync(gateway, rid)).BusinessResponse;
         Assert.True(br.Success);
         Assert.Equal("fetch_menu", br.Operation);
         Assert.True(br.Payload.Fields["accepts_online_orders"].BoolValue);
         Assert.True(br.Payload.Fields["menu"].StructValue.Fields["version"].NumberValue == 7);
+    }
+
+    [Fact]
+    public async Task MenuRequest_EmptyCatalog_SkipsSnapshot_RespondsBusinessResponse()
+    {
+        var (gateway, sut) = await StartAsync();
+        await using var sutOwner = sut;
+        await using var gatewayOwner = gateway;
+        sut.SeedMenu(version: 3);
+
+        // Меню есть, Approved-блюд нет: menu-service отвергает items=[] (invalid_menu) —
+        // снапшот не отправляем вовсе, но BusinessResponse (для HTTP-вызывателя шлюза) шлём.
+        using (var db = sut.NewDbContext())
+        {
+            var dishes = db.Dishes.ToList();
+            db.Dishes.RemoveRange(dishes);
+            await db.SaveChangesAsync();
+        }
+
+        var rid = Rid();
+        await gateway.SendFrameAsync(new Frame
+        {
+            MenuRequest = new MenuRequest { RequestId = rid, PointId = sut.PointId.ToString() }
+        });
+
+        var br = (await WaitBusinessAsync(gateway, rid)).BusinessResponse;
+        Assert.True(br.Success);
+        Assert.Equal("fetch_menu", br.Operation);
+        await Task.Delay(300);
+        Assert.False(gateway.Received.Any(f => f.BodyCase == Frame.BodyOneofCase.MenuSnapshot),
+            "MenuSnapshot не должен отправляться при пустом каталоге");
+    }
+
+    /// <summary>Группа модификаторов с одной опцией, привязанная к блюду.</summary>
+    private static void SeedModifierGroup(SyncSocketSut sut, Guid dishId, string optionName, decimal priceDelta)
+    {
+        using var db = sut.NewDbContext();
+        var groupId = Guid.NewGuid();
+        var optionId = Guid.NewGuid();
+        db.ModifierGroups.Add(new ModifierGroup
+        {
+            ModifierGroupId = groupId,
+            Name = "Дополнительно",
+            MinSelect = 0,
+            MaxSelect = 1,
+            Options = new List<ModifierOption>
+            {
+                new() { ModifierOptionId = optionId, ModifierGroupId = groupId, Name = optionName, PriceDelta = priceDelta }
+            }
+        });
+        db.DishModifierGroups.Add(new DishModifierGroup { DishId = dishId, ModifierGroupId = groupId });
+        db.SaveChanges();
+    }
+
+    private static void ById(IList<Google.Protobuf.WellKnownTypes.Value> items, Guid dishId,
+        out Google.Protobuf.WellKnownTypes.Struct fields)
+    {
+        var item = items.FirstOrDefault(i => i.StructValue.Fields["dish_id"].StringValue == dishId.ToString());
+        Assert.True(item is not null, $"Блюдо {dishId} не найдено в снапшоте");
+        fields = item!.StructValue;
     }
 
     [Fact]

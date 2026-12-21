@@ -102,9 +102,15 @@ public sealed class GatewayBookingTests
         Assert.Equal("", tsc.ActiveReservationId);
         Assert.Equal(sut.PointId.ToString(), tsc.PointId);
 
-        // Локальная доска (BookingHub) тоже получила событие; outbox-дубль для облака.
+        // Локальная доска (BookingHub) тоже получила событие; outbox-дубль для облака —
+        // ПОЛНАЯ схема контракта booking-service (reservation_id + new_status обязательны;
+        // раньше уходила таблица-стола и booking молча отбрасывал событие).
         Assert.Single(sut.BookingClient.StatusChanged);
-        Assert.Contains(sut.OutboxRows(), r => r.Type == "reservation.status_changed");
+        Assert.Contains(sut.OutboxRows(), r => r.Type == "reservation.status_changed"
+            && r.DataJson.Contains($"\"reservation_id\":\"{reservationId}\"")
+            && r.DataJson.Contains("\"new_status\":\"confirmed\""));
+        // Событие стола — отдельным типом table.status_changed (его booking игнорирует осознанно).
+        Assert.Contains(sut.OutboxRows(), r => r.Type == "table.status_changed");
     }
 
     [Fact]
@@ -262,7 +268,11 @@ public sealed class GatewayBookingTests
         Assert.Equal("", tableFrame.TableStatusChanged.ActiveReservationId);
 
         Assert.Single(sut.BookingClient.StatusChanged);
-        Assert.Contains(sut.OutboxRows(), r => r.Type == "reservation.status_changed");
+        Assert.Contains(sut.OutboxRows(), r => r.Type == "reservation.status_changed"
+            && r.DataJson.Contains($"\"reservation_id\":\"{reservationId}\"")
+            && r.DataJson.Contains("\"new_status\":\"cancelled\"")
+            && r.DataJson.Contains("\"reason\":\"планы изменились\""));
+        Assert.Contains(sut.OutboxRows(), r => r.Type == "table.status_changed");
     }
 
     [Fact]

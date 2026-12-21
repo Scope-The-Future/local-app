@@ -81,27 +81,36 @@ public sealed class SyncRequestDispatcher
         }
 
         // MenuSnapshot: шлюз кладёт снимок в menu-service (PUT /internal/v1/points/{id}/menu).
-        // Контракт из gateway_ws.proto: payload = { accepts_online_orders: bool, items: [...] };
-        // шлюз валидирует payload.items как список — голый MenuDto он отвергает (invalid_body),
-        // и в menu-service ничего не ложится.
-        try
+        // Контракт из gateway_ws.proto: payload = { accepts_online_orders: bool, items: [...] }.
+        // items — обогащённые позиции (is_available/local_price/stop_list/modifier_options),
+        // иначе menu-service примет снапшот, но сайт увидит весь каталог доступным по базовым
+        // ценам. Пустой items=[] не отправляем: menu-service отвечает 400 invalid_menu.
+        var snapshotItems = await _api.GetMenuSnapshotItemsAsync(ct);
+        if (snapshotItems is not null && snapshotItems.Count > 0)
         {
-            await _ws.SendFrameAsync(new Frame
+            try
             {
-                MenuSnapshot = new MenuSnapshot
+                await _ws.SendFrameAsync(new Frame
                 {
-                    RequestId = req.RequestId,
-                    PointId = req.PointId,
-                    Version = (ulong)menu.Version,
-                    Payload = ProtoJson.ToStruct(new
+                    MenuSnapshot = new MenuSnapshot
                     {
-                        accepts_online_orders = true,
-                        items = menu.Dishes ?? Array.Empty<DishFullDto>()
-                    })
-                }
-            }, ct);
+                        RequestId = req.RequestId,
+                        PointId = req.PointId,
+                        Version = (ulong)menu.Version,
+                        Payload = ProtoJson.ToStruct(new
+                        {
+                            accepts_online_orders = true,
+                            items = snapshotItems
+                        })
+                    }
+                }, ct);
+            }
+            catch (Exception ex) { _log.LogWarning(ex, "MenuSnapshot send failed (will rely on BusinessResponse)"); }
         }
-        catch (Exception ex) { _log.LogWarning(ex, "MenuSnapshot send failed (will rely on BusinessResponse)"); }
+        else
+        {
+            _log.LogWarning("MenuSnapshot skipped: no approved dishes in menu (menu-service rejects empty items)");
+        }
 
         // BusinessResponse — коррелированный ответ по request_id (шлюз ждёт его для HTTP-вызывателя).
         var payload = new Struct
@@ -211,11 +220,8 @@ public sealed class SyncRequestDispatcher
                 return;
             }
 
-            // Шлюз/сайт узнаёт о брони сразу: ReservationStatusChanged (создана -> confirmed).
-            await PushReservationStatusChangedAsync(
-                res.Value!.ReservationId, tableNumber, oldStatus: "", newStatus: "confirmed",
-                reason: null, atUtc: DateTime.UtcNow, ct);
-
+            // Событие статуса брони (создана -> confirmed) эмитит LocalApi через декоратор
+            // нотификатора (outbox + WS ReservationStatusChanged) — тот же путь, что у контроллера.
             await RespondAsync(req.RequestId, "place_reservation", true, null, null,
                 ProtoJson.ToStruct(res.Value), ct);
         }
@@ -249,12 +255,8 @@ public sealed class SyncRequestDispatcher
                 return;
             }
 
-            // Сайт узнаёт об отмене сразу (дубль outbox-события идёт через декоратор нотификатора).
-            await PushReservationStatusChangedAsync(
-                reservationId, res.Value!.TableNumber ?? "",
-                oldStatus: res.Message ?? "confirmed", newStatus: "cancelled",
-                reason: req.Reason, atUtc: DateTime.UtcNow, ct);
-
+            // Событие статуса брони (confirmed|seated -> cancelled, с reason) эмитит LocalApi
+            // через декоратор нотификатора — тот же путь, что у контроллера (Cancel).
             await RespondAsync(req.RequestId, "cancel_reservation", true, null, null,
                 ProtoJson.ToStruct(res.Value), ct);
         }
@@ -355,7 +357,8 @@ public sealed class SyncRequestDispatcher
                             await AckOrderEventAsync(ev.EventId, false, "bad_request:order_id missing", ct);
                             return;
                         }
-                        var res = await _api.ApplyOrderPaidAsync(orderId.Value, dedupeId, ct);
+                        var payload = ParseOnlineOrderPayload(ev.Payload);
+                        var res = await _api.ApplyOrderPaidAsync(orderId.Value, payload, dedupeId, ct);
                         await AckOrderEventAsync(ev.EventId,
                             res.ErrorCode is null or "duplicate",
                             res.ErrorCode is null ? "" : res.ErrorCode!, ct);
@@ -375,7 +378,8 @@ public sealed class SyncRequestDispatcher
                             return;
                         }
                         var reason = ExtractString(ev.Payload, "reason");
-                        var res = await _api.CancelOrderForGatewayAsync(orderId.Value, reason, dedupeId, ct);
+                        var operationId = ExtractGuid(ev.Payload, "operation_id");
+                        var res = await _api.CancelOrderForGatewayAsync(orderId.Value, operationId, reason, dedupeId, ct);
                         await AckOrderEventAsync(ev.EventId,
                             res.ErrorCode is null or "duplicate",
                             res.ErrorCode is null ? "" : res.ErrorCode!, ct);
@@ -446,8 +450,15 @@ public sealed class SyncRequestDispatcher
 
     /// <summary>
     /// Одно мастер-обновление. Поддерживаемые kind: stop_list (add/remove), price, availability.
-    /// kind rights/master_data — доменных сущностей на точке нет, честно отклоняем
-    /// (шлюз перешлёт на те точки, где есть; здесь это не «заглушка», а контракт видов).
+    /// kind = master_data — «обёртка»: Fleet Sync (ingest_masterdata) хранит бизнес-обновление
+    /// в payload как есть; разворачиваем его и диспетчеризуем на те же ветки stop_list/price/
+    /// availability. Формат издателя: {kind, ...поля} | {kind, payload:{...}} | {payload:{kind,
+    /// ...}} | плоский бизнес-payload без kind (вид определяем по ключам). Раньше такие
+    /// обновления отвергались как unsupported_kind, а Fleet Sync помечает rejected как failed
+    /// НАВСЕГДА (failed_at, без ретрая) — облачные masterdata-рассылки не доходили до точки.
+    /// kind = rights — домена прав на точке нет (identity живёт в облаке): подтверждаем
+    /// applied (no-op), чтобы не копить failed-строки в Fleet Sync; «skipped» там ретраится
+    /// вечно, поэтому осознанно applied.
     /// Дубль update_id (inbox) => Duplicate; битый payload => Rejected.
     /// </summary>
     private async Task<MasterdataUpdateResult> ApplyMasterdataUpdateAsync(MasterdataUpdate u, CancellationToken ct)
@@ -459,37 +470,38 @@ public sealed class SyncRequestDispatcher
             switch (u.Kind)
             {
                 case "stop_list":
-                    {
-                        var menuItemId = ExtractGuid(u.Payload, "menu_item_id");
-                        var action = ExtractString(u.Payload, "action") ?? "add";
-                        if (menuItemId is null || (action != "add" && action != "remove"))
-                            return RejectUpdate(u, "bad_payload", "menu_item_id (GUID) and action (add|remove) are required");
-                        var reason = ExtractString(u.Payload, "reason");
-
-                        var res = await _api.ApplyStopListUpdateAsync(menuItemId.Value, reason, action == "add", updateId, ct);
-                        return FromOpResult(u, res);
-                    }
+                    return await ApplyStopListBranchAsync(u, u.Payload, updateId, ct);
 
                 case "price":
-                    {
-                        var menuItemId = ExtractGuid(u.Payload, "menu_item_id");
-                        if (menuItemId is null)
-                            return RejectUpdate(u, "bad_payload", "menu_item_id (GUID) is required");
-                        var price = ExtractDecimal(u.Payload, "local_price");
-
-                        var res = await _api.ApplyPriceOverrideAsync(menuItemId.Value, price, updateId, ct);
-                        return FromOpResult(u, res);
-                    }
+                    return await ApplyPriceBranchAsync(u, u.Payload, updateId, ct);
 
                 case "availability":
-                    {
-                        var menuItemId = ExtractGuid(u.Payload, "menu_item_id");
-                        if (menuItemId is null || !ExtractBool(u.Payload, "is_available", out var isAvailable))
-                            return RejectUpdate(u, "bad_payload", "menu_item_id (GUID) and is_available (bool) are required");
+                    return await ApplyAvailabilityBranchAsync(u, u.Payload, updateId, ct);
 
-                        var res = await _api.ApplyAvailabilityOverrideAsync(menuItemId.Value, isAvailable, updateId, ct);
-                        return FromOpResult(u, res);
+                case "master_data":
+                    {
+                        var (kind, body) = UnwrapBusinessPayload(u.Payload);
+                        kind ??= DetectBusinessKindByKeys(body);
+                        return kind switch
+                        {
+                            "stop_list" => await ApplyStopListBranchAsync(u, body, updateId, ct),
+                            "price" => await ApplyPriceBranchAsync(u, body, updateId, ct),
+                            "availability" => await ApplyAvailabilityBranchAsync(u, body, updateId, ct),
+                            _ => RejectUpdate(u, "bad_payload",
+                                $"master_data payload is not a recognized business update (kind={kind ?? "null"})")
+                        };
                     }
+
+                case "rights":
+                    _log.LogInformation(
+                        "MasterdataUpdate kind=rights update_id={Id} acknowledged as no-op (no rights domain on point)",
+                        u.UpdateId);
+                    return new MasterdataUpdateResult
+                    {
+                        UpdateId = u.UpdateId,
+                        Status = MasterdataUpdateStatus.Applied,
+                        ErrorCode = ""
+                    };
 
                 default:
                     _log.LogWarning("MasterdataUpdate unsupported kind={Kind} update_id={Id}", u.Kind, u.UpdateId);
@@ -507,6 +519,76 @@ public sealed class SyncRequestDispatcher
         }
     }
 
+    private async Task<MasterdataUpdateResult> ApplyStopListBranchAsync(
+        MasterdataUpdate u, Struct? payload, long updateId, CancellationToken ct)
+    {
+        var menuItemId = ExtractGuid(payload, "menu_item_id");
+        var action = ExtractString(payload, "action") ?? "add";
+        if (menuItemId is null || (action != "add" && action != "remove"))
+            return RejectUpdate(u, "bad_payload", "menu_item_id (GUID) and action (add|remove) are required");
+        var reason = ExtractString(payload, "reason");
+
+        var res = await _api.ApplyStopListUpdateAsync(menuItemId.Value, reason, action == "add", updateId, ct);
+        return FromOpResult(u, res);
+    }
+
+    private async Task<MasterdataUpdateResult> ApplyPriceBranchAsync(
+        MasterdataUpdate u, Struct? payload, long updateId, CancellationToken ct)
+    {
+        var menuItemId = ExtractGuid(payload, "menu_item_id");
+        if (menuItemId is null)
+            return RejectUpdate(u, "bad_payload", "menu_item_id (GUID) is required");
+        var price = ExtractDecimal(payload, "local_price");
+
+        var res = await _api.ApplyPriceOverrideAsync(menuItemId.Value, price, updateId, ct);
+        return FromOpResult(u, res);
+    }
+
+    private async Task<MasterdataUpdateResult> ApplyAvailabilityBranchAsync(
+        MasterdataUpdate u, Struct? payload, long updateId, CancellationToken ct)
+    {
+        var menuItemId = ExtractGuid(payload, "menu_item_id");
+        if (menuItemId is null || !ExtractBool(payload, "is_available", out var isAvailable))
+            return RejectUpdate(u, "bad_payload", "menu_item_id (GUID) and is_available (bool) are required");
+
+        var res = await _api.ApplyAvailabilityOverrideAsync(menuItemId.Value, isAvailable, updateId, ct);
+        return FromOpResult(u, res);
+    }
+
+    /// <summary>
+    /// Разворот бизнес-обновления из master_data-payload. Спуск по вложенным payload до 3
+    /// уровней ({kind, payload:{kind, payload:{...}}}); «обёрточные» kind (master_data/rights)
+    /// пропускаются, первый бизнес-kind останавливает спуск, телом становится его payload.
+    /// </summary>
+    private static (string? Kind, Struct Body) UnwrapBusinessPayload(Struct? outer)
+    {
+        var body = outer ?? new Struct();
+        string? kind = null;
+        for (var depth = 0; depth < 3; depth++)
+        {
+            var levelKind = ExtractString(body, "kind");
+            if (levelKind is not null && levelKind != "master_data" && levelKind != "rights")
+                kind = levelKind;                       // бизнес-kind найден
+
+            if (!body.Fields.TryGetValue("payload", out var nested)
+                || nested.KindCase != Value.KindOneofCase.StructValue)
+                break;                                  // вложений больше нет
+            body = nested.StructValue;
+
+            if (kind is not null) break;                // kind есть, тело спущено — готово
+        }
+        return (kind, body);
+    }
+
+    /// <summary>Вид бизнес-обновления по характерным ключам (payload без kind).</summary>
+    private static string? DetectBusinessKindByKeys(Struct body)
+    {
+        if (body.Fields.ContainsKey("action")) return "stop_list";
+        if (body.Fields.ContainsKey("is_available")) return "availability";
+        if (body.Fields.ContainsKey("local_price")) return "price";
+        return null;
+    }
+
     private static MasterdataUpdateResult FromOpResult(MasterdataUpdate u, OpResult res) => res.ErrorCode switch
     {
         null => new MasterdataUpdateResult { UpdateId = u.UpdateId, Status = MasterdataUpdateStatus.Applied, ErrorCode = "" },
@@ -522,45 +604,12 @@ public sealed class SyncRequestDispatcher
 
     // хелперы
 
-    /// <summary>Пуш шлюзу: статус брони изменился (создание/отмена через WS).</summary>
-    private async Task PushReservationStatusChangedAsync(
-        Guid reservationId, string tableNumber, string oldStatus, string newStatus,
-        string? reason, DateTime atUtc, CancellationToken ct)
-    {
-        var pointId = await LoadPointIdAsync(ct);
-        if (pointId is null) return;
-
-        var frame = new Frame
-        {
-            ReservationStatusChanged = new ReservationStatusChanged
-            {
-                EventId = Guid.CreateVersion7().ToString(),
-                ReservationId = reservationId.ToString(),
-                TableNumber = tableNumber,
-                OldStatus = oldStatus,
-                NewStatus = newStatus,
-                Reason = reason ?? "",
-                AtUnixMs = new DateTimeOffset(atUtc, TimeSpan.Zero).ToUnixTimeMilliseconds(),
-                PointId = pointId.ToString()
-            }
-        };
-        try { await _ws.SendFrameAsync(frame, ct); }
-        catch (Exception ex) { _log.LogDebug(ex, "WS push ReservationStatusChanged failed (outbox covers durability)"); }
-    }
-
     private async Task<bool> PointMatchesAsync(string reqPointId, CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var point = await db.Points.AsNoTracking().FirstOrDefaultAsync(ct);
         return point is not null && point.PointId.ToString() == reqPointId;
-    }
-
-    private async Task<Guid?> LoadPointIdAsync(CancellationToken ct)
-    {
-        using var scope = _scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.Points.AsNoTracking().Select(p => (Guid?)p.PointId).FirstOrDefaultAsync(ct);
     }
 
     private static Guid? ExtractGuid(Struct? s, string key)
@@ -632,5 +681,52 @@ public sealed class SyncRequestDispatcher
         if (s is null) return null;
         return s.Fields.TryGetValue(key, out var v) && v.KindCase == Value.KindOneofCase.StringValue
             ? v.StringValue : null;
+    }
+
+    /// <summary>
+    /// Payload события order.paid (order-service _add_paid_outbox) → OnlineOrderEventPayload.
+    /// Позиции: dish_id/quantity (имена облака); не-объекты и позиции без dish_id/qty
+    /// пропускаются — событие не должно умирать из-за одной битой строки.
+    /// </summary>
+    private static OnlineOrderEventPayload? ParseOnlineOrderPayload(Struct? s)
+    {
+        if (s is null) return null;
+        var operationId = ExtractGuid(s, "operation_id");
+        var tableNumber = ExtractString(s, "table_number");
+        short? covers = ExtractInt16(s, "covers");
+
+        var items = new List<OnlineOrderItemSpec>();
+        if (s.Fields.TryGetValue("items", out var iv) && iv.KindCase == Value.KindOneofCase.ListValue)
+        {
+            foreach (var e in iv.ListValue.Values)
+            {
+                if (e.KindCase != Value.KindOneofCase.StructValue) continue;
+                var item = e.StructValue;
+                var dishId = ExtractGuid(item, "dish_id") ?? ExtractGuid(item, "menu_item_id");
+                var qty = ExtractInt(item, "quantity") ?? ExtractInt(item, "qty");
+                if (dishId is null || qty is null || qty < 1) continue;
+                items.Add(new OnlineOrderItemSpec(
+                    dishId.Value, qty.Value,
+                    ExtractInt16(item, "course"), ExtractInt16(item, "seat"),
+                    ExtractString(item, "notes")));
+            }
+        }
+        return new OnlineOrderEventPayload(operationId, tableNumber, covers, items);
+    }
+
+    private static int? ExtractInt(Struct? s, string key)
+    {
+        if (s is null) return null;
+        return s.Fields.TryGetValue(key, out var v) && v.KindCase == Value.KindOneofCase.NumberValue
+            ? (int)v.NumberValue : null;
+    }
+
+    private static short? ExtractInt16(Struct? s, string key)
+    {
+        if (s is null) return null;
+        if (!s.Fields.TryGetValue(key, out var v) || v.KindCase != Value.KindOneofCase.NumberValue)
+            return null;
+        var d = (int)v.NumberValue;
+        return d is >= 0 and <= short.MaxValue ? (short)d : null;
     }
 }

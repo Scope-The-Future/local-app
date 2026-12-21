@@ -139,10 +139,112 @@ public sealed class GatewayStatusPushTests
         Assert.Equal(sut.PointId.ToString(), tsc.PointId);
         Assert.True(Guid.TryParse(tsc.EventId, out _));
 
-        // Дубль в облако + локальная доска получили то же событие.
-        Assert.Contains(sut.OutboxRows(), r => r.Type == "reservation.status_changed"
+        // Дубль в облако (table.status_changed — таблица-стола; booking её осознанно
+        // игнорирует, reservation-события идут отдельным типом с полной схемой) + локальная доска.
+        Assert.Contains(sut.OutboxRows(), r => r.Type == "table.status_changed"
             && r.DataJson.Contains("\"reserved\""));
         Assert.Single(sut.BookingClient.StatusChanged);
+    }
+
+    // Локальные операции брони (мэтр-д, HTTP) теперь тоже эмитят reservation.status_changed
+    // с полной схемой — раньше облако узнавало только о WS-инициированных бронях.
+
+    [Fact]
+    public async Task LocalReserve_PushesReservationStatusChangedFrameWithFullSchema()
+    {
+        var (gateway, sut) = await StartAsync();
+        await using var sutOwner = sut;
+        await using var gatewayOwner = gateway;
+
+        Guid reservationId;
+        using (var scope = sut.Scopes.CreateScope())
+        {
+            var controller = scope.ServiceProvider.GetRequiredService<BookingController>();
+            var result = await controller.Reserve("5",
+                new CreateReservationRequest(Guid.NewGuid(), DateTime.UtcNow.AddHours(3), 90,
+                    GuestName: "Сидоров", GuestCount: 2),
+                CancellationToken.None);
+            Assert.Equal(201, result.Status());
+            reservationId = result.Get<TableReservationDto>().ReservationId;
+        }
+
+        var frame = await gateway.WaitReceivedAsync(
+            f => f.BodyCase == Frame.BodyOneofCase.ReservationStatusChanged
+                && f.ReservationStatusChanged.ReservationId == reservationId.ToString(),
+            TimeSpan.FromSeconds(15));
+        var rsc = frame.ReservationStatusChanged;
+        Assert.Equal("", rsc.OldStatus);                 // создание
+        Assert.Equal("confirmed", rsc.NewStatus);
+        Assert.Equal("5", rsc.TableNumber);
+        Assert.Equal(sut.PointId.ToString(), rsc.PointId);
+
+        Assert.Contains(sut.OutboxRows(), r => r.Type == "reservation.status_changed"
+            && r.DataJson.Contains($"\"reservation_id\":\"{reservationId}\"")
+            && r.DataJson.Contains("\"new_status\":\"confirmed\""));
+    }
+
+    [Fact]
+    public async Task LocalSetStatus_Seated_PushesReservationAndTableFrames()
+    {
+        var (gateway, sut) = await StartAsync();
+        await using var sutOwner = sut;
+        await using var gatewayOwner = gateway;
+
+        var reservationId = sut.SeedReservation(DateTime.UtcNow.AddMinutes(-10), 90);
+
+        using (var scope = sut.Scopes.CreateScope())
+        {
+            var controller = scope.ServiceProvider.GetRequiredService<BookingController>();
+            var result = await controller.SetStatus(reservationId,
+                new SetReservationStatusRequest(ReservationStatus.Seated, Guid.NewGuid()),
+                CancellationToken.None);
+            Assert.Equal(200, result.Status());
+        }
+
+        var frame = await gateway.WaitReceivedAsync(
+            f => f.BodyCase == Frame.BodyOneofCase.ReservationStatusChanged
+                && f.ReservationStatusChanged.ReservationId == reservationId.ToString(),
+            TimeSpan.FromSeconds(15));
+        Assert.Equal("confirmed", frame.ReservationStatusChanged.OldStatus);
+        Assert.Equal("seated", frame.ReservationStatusChanged.NewStatus);
+
+        // Стол отразил занятость: бронь активна и посажена → seated.
+        var tableFrame = await gateway.WaitReceivedAsync(
+            f => f.BodyCase == Frame.BodyOneofCase.TableStatusChanged
+                && f.TableStatusChanged.TableNumber == "5",
+            TimeSpan.FromSeconds(15));
+        Assert.Equal("seated", tableFrame.TableStatusChanged.Occupancy);
+        Assert.Equal(reservationId.ToString(), tableFrame.TableStatusChanged.ActiveReservationId);
+    }
+
+    [Fact]
+    public async Task LocalCancel_PushesReservationCancelledWithReason()
+    {
+        var (gateway, sut) = await StartAsync();
+        await using var sutOwner = sut;
+        await using var gatewayOwner = gateway;
+
+        var reservationId = sut.SeedReservation(DateTime.UtcNow.AddHours(3));
+
+        using (var scope = sut.Scopes.CreateScope())
+        {
+            var controller = scope.ServiceProvider.GetRequiredService<BookingController>();
+            var result = await controller.Cancel(reservationId,
+                new CancelReservationRequest("гость заболел"), CancellationToken.None);
+            Assert.Equal(200, result.Status());
+        }
+
+        var frame = await gateway.WaitReceivedAsync(
+            f => f.BodyCase == Frame.BodyOneofCase.ReservationStatusChanged
+                && f.ReservationStatusChanged.ReservationId == reservationId.ToString(),
+            TimeSpan.FromSeconds(15));
+        Assert.Equal("confirmed", frame.ReservationStatusChanged.OldStatus);
+        Assert.Equal("cancelled", frame.ReservationStatusChanged.NewStatus);
+        Assert.Equal("гость заболел", frame.ReservationStatusChanged.Reason);
+
+        Assert.Contains(sut.OutboxRows(), r => r.Type == "reservation.status_changed"
+            && r.DataJson.Contains("\"new_status\":\"cancelled\"")
+            && r.DataJson.Contains("\"reason\":\"гость заболел\""));
     }
 
     [Fact]

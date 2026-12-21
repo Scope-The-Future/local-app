@@ -15,7 +15,7 @@ public sealed class LocalDishImageStore : IDishImageStore
         _log = log;
     }
 
-    public async Task<string?> SaveAsync(Stream content, string contentType, CancellationToken ct)
+    public async Task<string?> SaveAsync(Guid dishId, Stream content, string contentType, CancellationToken ct)
     {
         if (content is null || content.CanRead == false) return null;
 

@@ -28,7 +28,7 @@ public sealed class FakeDishImageStore : IDishImageStore
     public Dictionary<string, byte[]> Saved { get; } = new();
     public int SaveCount { get; private set; }
 
-    public Task<string?> SaveAsync(Stream content, string contentType, CancellationToken ct)
+    public Task<string?> SaveAsync(Guid dishId, Stream content, string contentType, CancellationToken ct)
     {
         if (content is null) return Task.FromResult<string?>(null);
         using var mem = new MemoryStream();

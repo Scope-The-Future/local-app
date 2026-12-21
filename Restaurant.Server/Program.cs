@@ -36,7 +36,16 @@ builder.Services.AddSingleton<IBookingHubNotifier>(sp =>
         sp.GetRequiredService<GatewayConnection>(),
         sp.GetRequiredService<ILogger<BookingHubNotifierWithSync>>()));
 
-builder.Services.AddSingleton<IDishImageStore, LocalDishImageStore>();
+builder.Services.AddSingleton<IDishImageStore>(sp => new DishImageStoreWithCloudUpload(
+    new LocalDishImageStore(
+        sp.GetRequiredService<IConfiguration>(),
+        sp.GetRequiredService<ILogger<LocalDishImageStore>>()),
+    sp.GetRequiredService<DishImageUploadSender>(),
+    sp.GetRequiredService<ILogger<DishImageStoreWithCloudUpload>>()));
+
+
+builder.Services.AddSingleton<DishImageUploadSender>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DishImageUploadSender>());
 
 
 builder.Services.AddCors(o => o.AddPolicy("HubClient", b =>

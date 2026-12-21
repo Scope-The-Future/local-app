@@ -20,6 +20,10 @@ public sealed class GatewayConnection : BackgroundService
     // -> GatewayConnection. Разрешаем лениво из скопа на каждый кадр (singleton, дёшево).
     private ClientWebSocket? _ws;
 
+    // Дедуп UpdateAvailable по notice_id (окно 64) — см. HandleUpdateAvailable.
+    private readonly object _updateNoticesLock = new();
+    private readonly Queue<string> _recentUpdateNotices = new();
+
     public GatewayConnection(
         IServiceScopeFactory scopes,
         IOptions<SyncOptions> opt,
@@ -201,8 +205,7 @@ public sealed class GatewayConnection : BackgroundService
                 _state.TouchPing();
                 break;
             case Frame.BodyOneofCase.UpdateAvailable:
-                _log.LogDebug("UpdateAvailable from gateway: kind={Kind} notice_id={Id}",
-                    frame.UpdateAvailable.Kind, frame.UpdateAvailable.NoticeId);
+                HandleUpdateAvailable(frame.UpdateAvailable);
                 break;
             case Frame.BodyOneofCase.Error:
                 _log.LogWarning("Gateway error: {Code} {Msg}", frame.Error.Code, frame.Error.Message);
@@ -211,6 +214,12 @@ public sealed class GatewayConnection : BackgroundService
                     _state.SetDisconnected("auth_failed_runtime");
                     _log.LogError("Auth failed in runtime — token likely revoked.");
                 }
+                break;
+            case Frame.BodyOneofCase.BusinessResponse:
+                HandleBusinessResponse(frame.BusinessResponse);
+                break;
+            case Frame.BodyOneofCase.DishImageUploadResult:
+                HandleImageUploadResult(frame.DishImageUploadResult);
                 break;
 
             // Бизнес-запросы и события от шлюза — в диспетчер (LocalApi → BusinessResponse)
@@ -240,6 +249,62 @@ public sealed class GatewayConnection : BackgroundService
                 _log.LogWarning("Unknown/ignored frame body: {Body}", frame.BodyCase);
                 break;
         }
+    }
+
+    /// <summary>
+    /// UpdateAvailable — уведомление об обновлении ПО точки (kind/version/notice_id).
+    /// Раньше падал в debug и «Unknown/ignored». Дедуп по notice_id (окно 64): шлюз может
+    /// слать одно уведомление несколько раз на реконнектах — считаем уникальные.
+    /// </summary>
+    private void HandleUpdateAvailable(UpdateAvailable u)
+    {
+        bool isNew;
+        lock (_updateNoticesLock)
+        {
+            isNew = !_recentUpdateNotices.Contains(u.NoticeId);
+            if (isNew)
+            {
+                _recentUpdateNotices.Enqueue(u.NoticeId);
+                if (_recentUpdateNotices.Count > 64) _recentUpdateNotices.Dequeue();
+            }
+        }
+        if (!isNew) return;
+
+        _state.IncUpdateAvailable();
+        _log.LogInformation("Update available from gateway: kind={Kind} version={Version} notice_id={Id}",
+            u.Kind, u.HasVersion ? u.Version : null, u.NoticeId);
+    }
+
+    /// <summary>
+    /// BusinessResponse — ответ шлюза на наш запрос (MenuSnapshot/OrderEventAck и т.п.).
+    /// Раньше падал в default «Unknown/ignored frame body»: ошибки сохранения снапшота
+    /// в menu-service терялись молча. Успех — debug (шуметь нечем), ошибка — warning.
+    /// </summary>
+    private void HandleBusinessResponse(BusinessResponse br)
+    {
+        _state.IncBusinessResponse(br.Success);
+        if (br.Success)
+        {
+            _log.LogDebug("BusinessResponse ok: request={Id} operation={Op}", br.RequestId, br.Operation);
+        }
+        else
+        {
+            _log.LogWarning("BusinessResponse error: request={Id} operation={Op} code={Code} msg={Msg}",
+                br.RequestId, br.Operation, br.ErrorCode, br.Message);
+        }
+    }
+
+    /// <summary>DishImageUploadResult — результат загрузки фото: будим ждущего отправителя.</summary>
+    private void HandleImageUploadResult(DishImageUploadResult result)
+    {
+        using var scope = _scopes.CreateScope();
+        var sender = scope.ServiceProvider.GetService<DishImageUploadSender>();
+        if (sender is null)
+        {
+            _log.LogDebug("DishImageUploadResult ignored (no uploader registered): request={Id}", result.RequestId);
+            return;
+        }
+        sender.CompleteResult(result);
     }
 
     private async Task SendFrameInternalAsync(Frame frame, CancellationToken ct)
